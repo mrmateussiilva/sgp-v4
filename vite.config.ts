@@ -62,9 +62,7 @@ export default defineConfig(({ mode }) => {
           // Chunks pesados de PDF/Canvas/Gráficos/Formulário Desktop são cacheados sob demanda em runtime no sw.js
           globIgnores: [
             '**/vendor-react-pdf-*.js',
-            '**/vendor-pdfmake-*.js',
             '**/vendor-pdf-*.js',
-            '**/vendor-canvas-*.js',
             '**/vendor-charts-*.js',
             '**/CreateOrderComplete-*.js',
           ],
@@ -126,17 +124,9 @@ export default defineConfig(({ mode }) => {
               if (id.includes('@react-pdf') || id.includes('fontkit') || id.includes('yoga-layout')) {
                 return 'vendor-react-pdf';
               }
-              // pdfmake (carregado apenas em relatórios/exportações PDF)
-              if (id.includes('pdfmake')) {
-                return 'vendor-pdfmake';
-              }
               // Bibliotecas de PDF e exportação (jsPDF)
               if (id.includes('jspdf') || id.includes('jspdf-autotable')) {
                 return 'vendor-pdf';
-              }
-              // html2canvas
-              if (id.includes('html2canvas')) {
-                return 'vendor-canvas';
               }
               // papaparse
               if (id.includes('papaparse')) {
