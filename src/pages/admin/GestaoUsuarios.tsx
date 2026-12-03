@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search, Edit, Trash2, Users, ArrowLeft, Shield, User, Eye, EyeOff } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Users, ArrowLeft, Shield, User, Eye, EyeOff, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -75,6 +75,7 @@ export default function GestaoUsuarios() {
     password: '',
     confirmPassword: '',
     is_admin: false,
+    can_use_actions: false,
     setor: 'geral',
   });
 
@@ -113,6 +114,7 @@ export default function GestaoUsuarios() {
         password: '',
         confirmPassword: '',
         is_admin: usuario.is_admin,
+        can_use_actions: Boolean(usuario.can_use_actions),
         setor: usuario.setor || 'geral',
       });
     } else {
@@ -123,6 +125,7 @@ export default function GestaoUsuarios() {
         password: '',
         confirmPassword: '',
         is_admin: false,
+        can_use_actions: false,
         setor: 'geral',
       });
     }
@@ -137,6 +140,7 @@ export default function GestaoUsuarios() {
       password: '',
       confirmPassword: '',
       is_admin: false,
+      can_use_actions: false,
       setor: 'geral',
     });
   };
@@ -196,6 +200,7 @@ export default function GestaoUsuarios() {
           username: form.username,
           password: form.password || undefined,
           is_admin: form.is_admin,
+          can_use_actions: form.is_admin || form.can_use_actions,
           is_active: true,
           setor: form.setor,
         });
@@ -213,6 +218,7 @@ export default function GestaoUsuarios() {
           username: form.username,
           password: form.password,
           is_admin: form.is_admin,
+          can_use_actions: form.is_admin || form.can_use_actions,
           is_active: true,
           setor: form.setor,
         });
@@ -374,11 +380,19 @@ export default function GestaoUsuarios() {
                         {usuario.username}
                       </TableCell>
                       <TableCell className="text-center">
-                        {usuario.is_admin ? (
-                          <Badge className="bg-orange-500">Administrador</Badge>
-                        ) : (
-                          <Badge variant="secondary">Usuário</Badge>
-                        )}
+                        <div className="flex flex-wrap items-center justify-center gap-1">
+                          {usuario.is_admin ? (
+                            <Badge className="bg-orange-500">Administrador</Badge>
+                          ) : (
+                            <Badge variant="secondary">Usuário</Badge>
+                          )}
+                          {(usuario.is_admin || usuario.can_use_actions) && (
+                            <Badge variant="outline" className="border-amber-400 text-amber-600 dark:text-amber-400 gap-1">
+                              <Zap className="h-3 w-3" />
+                              Actions
+                            </Badge>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell className="text-center">
                         <Badge className={`${SETOR_COLORS[usuario.setor || 'geral'] || 'bg-gray-400'} text-white`}>
@@ -506,6 +520,24 @@ export default function GestaoUsuarios() {
                 ⚠️ Usuários administradores têm acesso completo ao sistema, incluindo configurações e gestão de outros usuários.
               </div>
             )}
+
+            <div className="flex items-center space-x-2 p-4 bg-amber-50/70 dark:bg-amber-950/20 rounded border border-amber-200 dark:border-amber-800/50">
+              <Checkbox
+                id="can_use_actions"
+                checked={form.is_admin || form.can_use_actions}
+                disabled={form.is_admin}
+                onCheckedChange={(checked) => handleChange('can_use_actions', Boolean(checked))}
+              />
+              <div className="flex items-center gap-2">
+                <Zap className="h-4 w-4 text-amber-500" />
+                <label
+                  htmlFor="can_use_actions"
+                  className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer"
+                >
+                  Permitir acesso e gestão de Actions (Beta)
+                </label>
+              </div>
+            </div>
 
             <div className="space-y-2">
               <Label htmlFor="setor">Setor de Atuação *</Label>

@@ -8,6 +8,7 @@ interface AuthState {
   userId: number | null;
   username: string | null;
   isAdmin: boolean;
+  canUseActions: boolean;
   setor: string | null;
   sessionToken: string | null;
   sessionExpiresAt: number | null;
@@ -16,17 +17,20 @@ interface AuthState {
     username: string;
     sessionToken: string;
     isAdmin?: boolean;
+    canUseActions?: boolean;
     setor?: string;
     expiresInSeconds?: number;
   }) => void;
+  setPermissions: (payload: { isAdmin?: boolean; canUseActions?: boolean; setor?: string }) => void;
   logout: () => void;
 }
 
-const createInitialState = (): Omit<AuthState, 'login' | 'logout'> => ({
+const createInitialState = (): Omit<AuthState, 'login' | 'logout' | 'setPermissions'> => ({
   isAuthenticated: false,
   userId: null,
   username: null,
   isAdmin: false,
+  canUseActions: false,
   setor: null,
   sessionToken: null,
   sessionExpiresAt: null,
@@ -36,7 +40,7 @@ export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
       ...createInitialState(),
-      login: ({ userId, username, sessionToken, isAdmin = false, setor, expiresInSeconds }) => {
+      login: ({ userId, username, sessionToken, isAdmin = false, canUseActions = false, setor, expiresInSeconds }) => {
         const ttlMs =
           typeof expiresInSeconds === 'number' && expiresInSeconds > 0
             ? expiresInSeconds * 1000
@@ -46,9 +50,24 @@ export const useAuthStore = create<AuthState>()(
           userId,
           username,
           isAdmin,
+          canUseActions: Boolean(isAdmin || canUseActions),
           setor: setor || 'geral',
           sessionToken,
           sessionExpiresAt: Date.now() + ttlMs,
+        });
+      },
+      setPermissions: ({ isAdmin, canUseActions, setor }) => {
+        set((state) => {
+          const nextIsAdmin = isAdmin !== undefined ? isAdmin : state.isAdmin;
+          const nextCanUseActions =
+            canUseActions !== undefined
+              ? Boolean(nextIsAdmin || canUseActions)
+              : Boolean(nextIsAdmin || state.canUseActions);
+          return {
+            isAdmin: nextIsAdmin,
+            canUseActions: nextCanUseActions,
+            setor: setor !== undefined ? setor : state.setor,
+          };
         });
       },
       logout: () => {
@@ -85,6 +104,7 @@ export const useAuthStore = create<AuthState>()(
         userId: state.userId,
         username: state.username,
         isAdmin: state.isAdmin,
+        canUseActions: state.canUseActions,
         setor: state.setor,
         sessionToken: state.sessionToken,
         sessionExpiresAt: state.sessionExpiresAt,

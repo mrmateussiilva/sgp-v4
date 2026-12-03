@@ -74,6 +74,8 @@ export interface AutomationRule {
   triggerStage?: ProductionStageKey | 'any';
   /** Tempo de espera em segundos antes de disparar a ação (padrão: 6s para não conflitar com modais/transições da tela) */
   delaySeconds?: number;
+  /** Lista de setores que devem receber efeitos de UI (vazio = todos os setores) */
+  targetSetores?: string[];
   conditions: ActionCondition[];
   effects: ActionEffectConfig[];
   createdAt: string;

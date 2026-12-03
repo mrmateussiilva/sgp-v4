@@ -5,6 +5,7 @@ import {
   evaluateCondition,
   evaluateOrderEvent,
   interpolateTemplate,
+  matchesTargetSetores,
   simulateSingleRule,
 } from '@/services/actionEngine';
 import { useActionStore } from '@/store/actionStore';
@@ -186,6 +187,7 @@ describe('actionEngine', () => {
   it('cancela a execução pendente se a etapa for desmarcada durante o delay (cancelScheduledStageEvent)', async () => {
     useActionStore.getState().updateRule('rule-financeiro-print-ficha', {
       delaySeconds: 1,
+      targetSetores: [],
     });
 
     const order = createMockOrder({ id: 888, numero: '888', financeiro: true });
@@ -202,5 +204,12 @@ describe('actionEngine', () => {
     const logs = await pendingPromise;
     expect(logs).toHaveLength(0);
     expect(useDesignerNotificationStore.getState().notifications).toHaveLength(0);
+  });
+
+  it('filtra corretamente por targetSetores (vazio = todos os setores)', () => {
+    const rule = useActionStore.getState().rules.find((r) => r.id === 'rule-financeiro-print-ficha')!;
+    expect(matchesTargetSetores({ ...rule, targetSetores: [] }, 'vendas')).toBe(true);
+    expect(matchesTargetSetores({ ...rule, targetSetores: ['impressao', 'conferencia'] }, 'impressao')).toBe(true);
+    expect(matchesTargetSetores({ ...rule, targetSetores: ['impressao', 'conferencia'] }, 'vendas')).toBe(false);
   });
 });

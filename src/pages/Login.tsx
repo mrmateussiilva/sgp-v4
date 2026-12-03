@@ -47,11 +47,13 @@ export default function Login() {
 
       if (response.success && response.user_id && response.username && response.session_token) {
         const isAdmin = response.is_admin || false;
+        const canUseActions = Boolean(isAdmin || response.can_use_actions);
         login({
           userId: response.user_id,
           username: response.username,
           sessionToken: response.session_token,
           isAdmin,
+          canUseActions,
           setor: response.setor || 'geral',
         });
         toast({
