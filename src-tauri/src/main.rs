@@ -1,7 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
-mod state;
 mod pdf_generator;
 
 use commands::devtools::{
@@ -13,7 +12,6 @@ use commands::images::{
 };
 use commands::pdf::generate_production_pdf;
 use commands::update::{fetch_changelog, get_app_version};
-use commands::api::{set_api_config, rust_api_get, rust_api_mutate};
 use tauri::Manager;
 use tracing::{info, warn};
 
@@ -30,13 +28,11 @@ fn main() {
     // ─────────────────────────────────────────────────────────────────────────
 
     tauri::Builder::default()
-        .manage(state::AppState::new())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             open_devtools,
@@ -55,9 +51,6 @@ fn main() {
             process_and_save_image,
             // Comando de geração de PDF
             generate_production_pdf,
-            set_api_config,
-            rust_api_get,
-            rust_api_mutate,
         ])
         .setup(|app| {
             let version = env!("CARGO_PKG_VERSION");

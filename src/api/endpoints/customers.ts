@@ -7,8 +7,7 @@ import {
     BulkClienteImportError,
 } from '../types';
 import { useAuthStore } from '../../store/authStore';
-import { setAuthToken } from '../client';
-import { hybridClient } from '../../services/hybridClient';
+import { apiClient, setAuthToken } from '../client';
 
 interface TimedCache<T> {
     data: T;
@@ -36,7 +35,6 @@ const requireSessionToken = (): string => {
     if (!token) {
         throw new Error('Sessão expirada. Faça login novamente.');
     }
-    // setAuthToken triggers the rustClient sync
     setAuthToken(token);
     return token;
 };
@@ -59,8 +57,8 @@ export const customersApi = {
         if (!forceRefresh && clientesCache && Date.now() - clientesCache.timestamp < CLIENTES_CACHE_TTL_MS) {
             return clientesCache.data;
         }
-        const response = await hybridClient.get<Cliente[]>('/clientes/');
-        const data = response ?? [];
+        const response = await apiClient.get<Cliente[]>('/clientes/');
+        const data = response.data ?? [];
         clientesCache = {
             data,
             timestamp: Date.now(),
@@ -70,26 +68,27 @@ export const customersApi = {
 
     getClienteById: async (clienteId: number): Promise<Cliente> => {
         requireSessionToken();
-        return await hybridClient.get<Cliente>(`/clientes/${clienteId}`);
+        const response = await apiClient.get<Cliente>(`/clientes/${clienteId}`);
+        return response.data;
     },
 
     createCliente: async (request: CreateClienteRequest): Promise<Cliente> => {
         requireSessionToken();
-        const created = await hybridClient.post<Cliente>('/clientes/', request);
+        const response = await apiClient.post<Cliente>('/clientes/', request);
         clearClientesCache();
-        return created;
+        return response.data;
     },
 
     updateCliente: async (request: UpdateClienteRequest): Promise<Cliente> => {
         requireSessionToken();
-        const updated = await hybridClient.patch<Cliente>(`/clientes/${request.id}`, request);
+        const response = await apiClient.patch<Cliente>(`/clientes/${request.id}`, request);
         clearClientesCache();
-        return updated;
+        return response.data;
     },
 
     deleteCliente: async (clienteId: number): Promise<boolean> => {
         requireSessionToken();
-        await hybridClient.delete<null>(`/clientes/${clienteId}`);
+        await apiClient.delete(`/clientes/${clienteId}`);
         clearClientesCache();
         return true;
     },
