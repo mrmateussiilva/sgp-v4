@@ -35,7 +35,7 @@ O frontend pode rodar de **duas formas**:
 | Ícones | `lucide-react` |
 | HTTP Client | Axios + adaptador Tauri customizado |
 | WebSocket | Gerenciado por `src/lib/realtimeOrders.ts` |
-| PDF | `@react-pdf/renderer`, `jsPDF`, `pdfmake` |
+| PDF | `@react-pdf/renderer`, `jsPDF` |
 | Gráficos | Recharts |
 | Testes | Vitest + Testing Library + MSW |
 | PWA | `vite-plugin-pwa` + Workbox |
@@ -48,8 +48,7 @@ O frontend pode rodar de **duas formas**:
 | Framework | FastAPI 0.115 + Pydantic v2 |
 | ORM | SQLModel (SQLAlchemy async) |
 | Banco (local) | SQLite + aiosqlite |
-| Banco (produção) | MySQL remoto |
-| Migrations | Alembic |
+| Migrations | Sistema próprio (`database/migrations/`) |
 | Auth | JWT via `python-jose` |
 | Servidor | Uvicorn / Hypercorn |
 | Serialização | ORJSON |
@@ -76,7 +75,7 @@ sgp-v4/
 │   ├── hooks/             # Custom hooks React
 │   ├── lib/               # Módulos internos (realtimeOrders.ts)
 │   ├── pages/             # Páginas por rota
-│   ├── services/          # Serviços (api.ts, tauriAxiosAdapter, hybridClient)
+│   ├── services/          # Serviços (api.ts, tauriAxiosAdapter)
 │   ├── store/             # Stores Zustand
 │   ├── types/             # Tipos TypeScript globais (index.ts tem ~900 linhas)
 │   ├── utils/             # Utilitários puros
@@ -374,7 +373,6 @@ O backend (`api-sgp`) é modularizado em domínios. Prefixo base: sem prefixo po
 | `/relatorios_fechamentos/*` | `relatorios_fechamentos` | Relatórios de fechamento |
 | `/relatorios_envios/*` | `relatorios_envios` | Relatórios de envio |
 | `/reposicoes/*` | `reposicoes` | Controle de reposições |
-| `/sync/*` | `sync` | Sincronização com VPS (Outbox Pattern) |
 | `/safira/*` | `safira` | Módulo Safira com logs |
 | `/automacao/*` | `automacao` | Automações de produção |
 | `/ws/orders` | `pedidos.realtime` | WebSocket de pedidos |
@@ -434,7 +432,6 @@ O backend (`api-sgp`) é modularizado em domínios. Prefixo base: sem prefixo po
 | `ENVIRONMENT` | — | `development` ou `production` |
 | `MEDIA_ROOT` | — | Diretório de mídias (padrão: `shared/media`) |
 | `API_ROOT` | — | Raiz da API para diretórios compartilhados |
-| `VPS_SYNC_API_KEY` | — | Chave para sincronização com VPS |
 
 ---
 
@@ -467,6 +464,6 @@ pnpm format                 # Prettier
 # Backend
 cd ../api-sgp
 python main.py              # Iniciar API (porta 8000)
-alembic upgrade head        # Aplicar migrations
+python database/run_migrations.py   # Aplicar migrations
 pytest                      # Rodar testes
 ```

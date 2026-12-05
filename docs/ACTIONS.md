@@ -45,3 +45,4 @@ O workflow [`.github/workflows/frontend-ci.yml`](../.github/workflows/frontend-c
 1. `pnpm install --frozen-lockfile`
 2. `pnpm test --run` (suíte Vitest completa, incluindo `src/tests/services/actionEngine.test.ts`)
 3. `pnpm run build` (`tsc && vite build`)
+
