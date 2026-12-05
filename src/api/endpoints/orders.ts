@@ -250,6 +250,25 @@ const fetchOrdersPaginated = async (
     return promise;
 };
 
+const LIGHT_LIST_LIMIT = 500;
+
+export interface OrdersListFilters {
+    page?: number;
+    page_size?: number;
+    status?: OrderStatus;
+    cliente?: string;
+    date_from?: string;
+    date_to?: string;
+    tipo_producao?: string;
+}
+
+export interface EnviosReportOptions {
+    page?: number;
+    pageSize?: number;
+    status?: OrderStatus;
+    cliente?: string;
+}
+
 // Exporting the API object
 export const ordersApi = {
     getOrders: async (): Promise<OrderWithItems[]> => {
@@ -270,6 +289,70 @@ export const ordersApi = {
         date_mode?: string
     ): Promise<PaginatedOrders> => {
         return await fetchOrdersPaginated(page, pageSize, status, cliente, data_inicio, data_fim, tipo_producao, is_pronto, date_mode);
+    },
+
+    /** Até 500 pedidos pendentes (is_pronto = false), sem paginação para o chamador. */
+    getPendingOrdersLight: async (): Promise<OrderWithItems[]> => {
+        const paginated = await ordersApi.getOrdersPaginated(
+            1, LIGHT_LIST_LIMIT, undefined, undefined, undefined, undefined, undefined, false
+        );
+        return paginated.orders;
+    },
+
+    /** Até 500 pedidos prontos (is_pronto = true), sem paginação para o chamador. */
+    getReadyOrdersLight: async (): Promise<OrderWithItems[]> => {
+        const paginated = await ordersApi.getOrdersPaginated(
+            1, LIGHT_LIST_LIMIT, undefined, undefined, undefined, undefined, undefined, true
+        );
+        return paginated.orders;
+    },
+
+    getPendingOrdersPaginated: async (page?: number, pageSize?: number): Promise<PaginatedOrders> =>
+        ordersApi.getOrdersPaginated(page, pageSize, OrderStatus.Pendente),
+
+    getReadyOrdersPaginated: async (
+        page?: number,
+        pageSize?: number,
+        status?: OrderStatus,
+        cliente?: string,
+        date_from?: string,
+        date_to?: string,
+        tipo_producao?: string
+    ): Promise<PaginatedOrders> =>
+        ordersApi.getOrdersPaginated(page, pageSize, status, cliente, date_from, date_to, tipo_producao, true),
+
+    /** Versão com objeto de filtros de `getOrdersPaginated`. */
+    getOrdersWithFilters: async (filters: OrdersListFilters): Promise<PaginatedOrders> =>
+        ordersApi.getOrdersPaginated(
+            filters.page,
+            filters.page_size,
+            filters.status,
+            filters.cliente,
+            filters.date_from,
+            filters.date_to,
+            filters.tipo_producao
+        ),
+
+    /** Pedidos de um intervalo de datas para o relatório de envios. */
+    getRelatorioEnviosPedidos: async (
+        start: string,
+        end?: string,
+        options?: EnviosReportOptions
+    ): Promise<OrderWithItems[]> => {
+        const paginated = await ordersApi.getOrdersPaginated(
+            options?.page, options?.pageSize, options?.status, options?.cliente, start, end
+        );
+        return paginated.orders;
+    },
+
+    deleteAllOrders: async (): Promise<boolean> => {
+        await apiClient.delete('/pedidos/all');
+        return true;
+    },
+
+    resetOrderIds: async (): Promise<boolean> => {
+        await apiClient.post('/pedidos/reset-ids');
+        return true;
     },
 
     getOrderById: async (orderId: number): Promise<OrderWithItems> => {
