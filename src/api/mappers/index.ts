@@ -433,7 +433,6 @@ export const mapUserFromApi = (user: UserApi): UserEntity => ({
     can_use_actions: Boolean(user.can_use_actions),
     is_active: Boolean(user.is_active),
     setor: user.setor ?? undefined,
-    password_plain: user.password_plain ?? undefined,
     created_at: user.created_at ?? undefined,
 });
 

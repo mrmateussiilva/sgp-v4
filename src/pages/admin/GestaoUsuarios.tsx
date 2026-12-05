@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search, Edit, Trash2, Users, ArrowLeft, Shield, User, Eye, EyeOff, Zap } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Users, ArrowLeft, Shield, User, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -57,11 +57,7 @@ export default function GestaoUsuarios() {
   const navigate = useNavigate();
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
-  const [showPasswords, setShowPasswords] = useState<Record<number, boolean>>({});
 
-  const togglePasswordVisibility = (id: number) => {
-    setShowPasswords(prev => ({ ...prev, [id]: !prev[id] }));
-  };
   const [isLoading, setIsLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -356,7 +352,6 @@ export default function GestaoUsuarios() {
                   <TableHead>Usuário</TableHead>
                   <TableHead className="text-center">Tipo</TableHead>
                   <TableHead className="text-center">Setor</TableHead>
-                  <TableHead>Senha</TableHead>
                   <TableHead>Criado em</TableHead>
                   <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
@@ -398,23 +393,6 @@ export default function GestaoUsuarios() {
                         <Badge className={`${SETOR_COLORS[usuario.setor || 'geral'] || 'bg-gray-400'} text-white`}>
                           {getSetorLabel(usuario.setor)}
                         </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2 font-mono text-sm">
-                          {showPasswords[usuario.id] ? (
-                            <span>{usuario.password_plain || '********'}</span>
-                          ) : (
-                            <span>********</span>
-                          )}
-                          <Button 
-                            variant="ghost" 
-                            size="icon" 
-                            className="h-6 w-6" 
-                            onClick={() => togglePasswordVisibility(usuario.id)}
-                          >
-                            {showPasswords[usuario.id] ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                          </Button>
-                        </div>
                       </TableCell>
                       <TableCell>
                         {formatDateForDisplay(usuario.created_at ?? null, '-')}

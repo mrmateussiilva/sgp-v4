@@ -189,7 +189,6 @@ export interface UserApi {
     can_use_actions?: boolean;
     is_active: boolean;
     setor?: string | null;
-    password_plain?: string | null;
     created_at?: string | null;
 }
 
@@ -290,7 +289,6 @@ export interface UserEntity {
     can_use_actions?: boolean;
     is_active: boolean;
     setor?: string;
-    password_plain?: string;
     created_at?: string;
 }
 
