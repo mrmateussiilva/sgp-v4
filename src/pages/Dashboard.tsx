@@ -53,6 +53,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { useTheme } from '@/components/ThemeProvider';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useDesignerNotifications } from '@/hooks/useDesignerNotifications';
+import { actionRealtimeService } from '@/services/actionRealtimeService';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { authApi } from '@/api/endpoints/auth';
@@ -167,6 +168,7 @@ export default function Dashboard() {
   const location = useLocation();
   const username = useAuthStore((state) => state.username);
   const isAdmin = useAuthStore((state) => state.isAdmin);
+  const canUseActions = useAuthStore((state) => state.canUseActions);
   const setor = useAuthStore((state) => state.setor);
   const isUpdateAvailable = useUpdaterStore((state) => state.isUpdateAvailable);
   const { resolvedTheme, setTheme } = useTheme();
@@ -181,6 +183,12 @@ export default function Dashboard() {
 
   // Inicializar serviço de notificações de designers
   useDesignerNotifications();
+
+  // Inicializar serviço realtime de Actions (multi-PC via WebSocket + sync de regras)
+  useEffect(() => {
+    actionRealtimeService.start();
+    return () => actionRealtimeService.stop();
+  }, []);
 
   // Estado do modal de troca de senha
   const [showChangePassword, setShowChangePassword] = useState(false);
@@ -443,8 +451,8 @@ export default function Dashboard() {
         label: 'Actions (Beta)',
         path: '/dashboard/actions',
         adminOnly: false,
+        requiresActionsPermission: true,
         section: 'SISTEMA',
-        blockedSetores: ['designer'],
       },
       {
         icon: Settings,
@@ -471,10 +479,11 @@ export default function Dashboard() {
       allMenuItems.filter(
         (item) =>
           (!item.adminOnly || isAdmin) &&
+          (!('requiresActionsPermission' in item && item.requiresActionsPermission) || isAdmin || canUseActions) &&
           !(item.path === '/update-status' && !isTauri()) &&
           (!item.blockedSetores || !item.blockedSetores.includes(setor || 'geral'))
       ),
-    [isAdmin, setor, allMenuItems]
+    [isAdmin, canUseActions, setor, allMenuItems]
   );
 
   const isActive = useCallback(
@@ -586,7 +595,7 @@ export default function Dashboard() {
               <Route
                 path="actions"
                 element={
-                  <ProtectedRoute blockedSetores={['designer']}>
+                  <ProtectedRoute requireActionsPermission>
                     <ActionsPage />
                   </ProtectedRoute>
                 }
@@ -949,7 +958,7 @@ export default function Dashboard() {
                   <Route
                     path="actions"
                     element={
-                      <ProtectedRoute blockedSetores={['designer']}>
+                      <ProtectedRoute requireActionsPermission>
                         <ActionsPage />
                       </ProtectedRoute>
                     }

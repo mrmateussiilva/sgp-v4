@@ -186,9 +186,9 @@ export interface UserApi {
     id: number;
     username: string;
     is_admin: boolean;
+    can_use_actions?: boolean;
     is_active: boolean;
     setor?: string | null;
-    password_plain?: string | null;
     created_at?: string | null;
 }
 
@@ -196,6 +196,7 @@ export interface UserCreatePayload {
     username: string;
     password: string;
     is_admin: boolean;
+    can_use_actions?: boolean;
     is_active?: boolean;
     setor?: string;
 }
@@ -204,6 +205,7 @@ export interface UserUpdatePayload {
     username?: string;
     password?: string;
     is_admin?: boolean;
+    can_use_actions?: boolean;
     is_active?: boolean;
     setor?: string;
 }
@@ -284,9 +286,9 @@ export interface UserEntity {
     id: number;
     username: string;
     is_admin: boolean;
+    can_use_actions?: boolean;
     is_active: boolean;
     setor?: string;
-    password_plain?: string;
     created_at?: string;
 }
 

@@ -1,7 +1,6 @@
 import axios, { AxiosError, AxiosInstance } from 'axios';
 import { applyTauriAdapter, setAdapterFallbackBaseUrl } from '../services/tauriAxiosAdapter';
 import { logger } from '../utils/logger';
-import { hybridClient } from '../services/hybridClient';
 import { useAuthStore } from '../store/authStore';
 
 // Endpoints para verificação de conexão (sem autenticação)
@@ -116,7 +115,6 @@ export function setApiUrl(url: string): void {
   // Sincronizar o fallback do adaptador Tauri para garantir que requisições relativas
   // funcionem mesmo se o config.baseURL for perdido durante o merge do Axios
   setAdapterFallbackBaseUrl(API_BASE_URL);
-  hybridClient.syncAuthAndConfig(API_BASE_URL, authToken);
 }
 
 export function getApiUrl(): string {
@@ -217,7 +215,6 @@ export function setAuthToken(token: string | null): void {
     return;
   }
   authToken = token;
-  hybridClient.syncAuthAndConfig(API_BASE_URL, authToken);
 }
 
 export { apiClient };

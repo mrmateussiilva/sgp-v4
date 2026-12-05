@@ -1,9 +1,12 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { actionsApi, CreateActionRuleInput } from '@/api/endpoints/actions';
+import { useAuthStore } from '@/store/authStore';
 import {
   ActionExecutionLog,
   AutomationRule,
 } from '@/types/actions';
+import { logger } from '@/utils/logger';
 
 const MAX_LOGS = 100;
 
@@ -16,6 +19,7 @@ export const DEFAULT_AUTOMATION_RULES: AutomationRule[] = [
     enabled: true,
     trigger: 'order_created',
     delaySeconds: 6,
+    targetSetores: [],
     conditions: [],
     effects: [
       {
@@ -43,6 +47,7 @@ export const DEFAULT_AUTOMATION_RULES: AutomationRule[] = [
     trigger: 'stage_changed',
     triggerStage: 'pronto',
     delaySeconds: 6,
+    targetSetores: ['expedicao', 'vendas', 'admin'],
     conditions: [
       {
         id: 'cond-retirada-1',
@@ -73,6 +78,7 @@ export const DEFAULT_AUTOMATION_RULES: AutomationRule[] = [
     enabled: false,
     trigger: 'order_created',
     delaySeconds: 6,
+    targetSetores: [],
     conditions: [
       {
         id: 'cond-sameday-1',
@@ -108,6 +114,7 @@ export const DEFAULT_AUTOMATION_RULES: AutomationRule[] = [
     trigger: 'stage_changed',
     triggerStage: 'financeiro',
     delaySeconds: 6,
+    targetSetores: ['impressao', 'conferencia', 'admin'],
     conditions: [],
     effects: [
       {
@@ -132,6 +139,7 @@ export const DEFAULT_AUTOMATION_RULES: AutomationRule[] = [
     enabled: false,
     trigger: 'order_created',
     delaySeconds: 6,
+    targetSetores: ['conferencia', 'financeiro', 'admin'],
     conditions: [
       {
         id: 'cond-high-val-1',
@@ -159,9 +167,10 @@ export const DEFAULT_AUTOMATION_RULES: AutomationRule[] = [
 interface ActionState {
   rules: AutomationRule[];
   logs: ActionExecutionLog[];
-  addRule: (
-    rule: Omit<AutomationRule, 'id' | 'createdAt' | 'updatedAt' | 'executionCount' | 'lastExecutedAt'>
-  ) => AutomationRule;
+  isSyncing: boolean;
+  lastSyncedAt: string | null;
+  syncFromServer: () => Promise<void>;
+  addRule: (rule: CreateActionRuleInput) => AutomationRule;
   updateRule: (id: string, updates: Partial<AutomationRule>) => void;
   deleteRule: (id: string) => void;
   toggleRule: (id: string) => void;
@@ -170,17 +179,56 @@ interface ActionState {
   resetDefaultRules: () => void;
 }
 
+const hasActiveSession = (): boolean => {
+  const { isAuthenticated, sessionToken } = useAuthStore.getState();
+  return Boolean(isAuthenticated && sessionToken);
+};
+
+const canManageActions = (): boolean => {
+  const { isAdmin, canUseActions } = useAuthStore.getState();
+  return Boolean(isAdmin || canUseActions);
+};
+
 export const useActionStore = create<ActionState>()(
   persist(
     (set) => ({
       rules: DEFAULT_AUTOMATION_RULES,
       logs: [],
+      isSyncing: false,
+      lastSyncedAt: null,
+
+      syncFromServer: async () => {
+        if (!hasActiveSession()) return;
+        set({ isSyncing: true });
+        try {
+          const rules = await actionsApi.getRules();
+          let logs: ActionExecutionLog[] | undefined;
+          if (canManageActions()) {
+            try {
+              logs = await actionsApi.getLogs(MAX_LOGS);
+            } catch {
+              // Usuário sem permissão de logs ou endpoint indisponível
+            }
+          }
+          set((state) => ({
+            rules,
+            logs: logs !== undefined ? logs : state.logs,
+            lastSyncedAt: new Date().toISOString(),
+            isSyncing: false,
+          }));
+        } catch (err) {
+          logger.debug('[actionStore] Falha ao sincronizar Actions com servidor (mantendo cache local):', err);
+          set({ isSyncing: false });
+        }
+      },
 
       addRule: (ruleData) => {
         const now = new Date().toISOString();
+        const tempId = `rule-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         const newRule: AutomationRule = {
           ...ruleData,
-          id: `rule-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          targetSetores: ruleData.targetSetores ?? [],
+          id: tempId,
           createdAt: now,
           updatedAt: now,
           executionCount: 0,
@@ -189,24 +237,55 @@ export const useActionStore = create<ActionState>()(
         set((state) => ({
           rules: [newRule, ...state.rules],
         }));
+
+        if (hasActiveSession() && canManageActions()) {
+          void actionsApi
+            .createRule(ruleData)
+            .then((saved) => {
+              set((state) => ({
+                rules: state.rules.map((r) => (r.id === tempId ? saved : r)),
+              }));
+            })
+            .catch((err) => logger.warn('[actionStore] Erro ao salvar regra no servidor:', err));
+        }
+
         return newRule;
       },
 
-      updateRule: (id, updates) =>
+      updateRule: (id, updates) => {
         set((state) => ({
           rules: state.rules.map((rule) =>
             rule.id === id
               ? { ...rule, ...updates, updatedAt: new Date().toISOString() }
               : rule
           ),
-        })),
+        }));
 
-      deleteRule: (id) =>
+        if (hasActiveSession() && canManageActions()) {
+          void actionsApi
+            .updateRule(id, updates)
+            .then((saved) => {
+              set((state) => ({
+                rules: state.rules.map((r) => (r.id === id ? saved : r)),
+              }));
+            })
+            .catch((err) => logger.warn('[actionStore] Erro ao atualizar regra no servidor:', err));
+        }
+      },
+
+      deleteRule: (id) => {
         set((state) => ({
           rules: state.rules.filter((rule) => rule.id !== id),
-        })),
+        }));
 
-      toggleRule: (id) =>
+        if (hasActiveSession() && canManageActions()) {
+          void actionsApi
+            .deleteRule(id)
+            .catch((err) => logger.warn('[actionStore] Erro ao remover regra no servidor:', err));
+        }
+      },
+
+      toggleRule: (id) => {
         set((state) => ({
           rules: state.rules.map((rule) =>
             rule.id === id
@@ -217,7 +296,19 @@ export const useActionStore = create<ActionState>()(
                 }
               : rule
           ),
-        })),
+        }));
+
+        if (hasActiveSession() && canManageActions()) {
+          void actionsApi
+            .toggleRule(id)
+            .then((saved) => {
+              set((state) => ({
+                rules: state.rules.map((r) => (r.id === id ? saved : r)),
+              }));
+            })
+            .catch((err) => logger.warn('[actionStore] Erro ao alternar regra no servidor:', err));
+        }
+      },
 
       recordExecution: (logData) => {
         const now = new Date().toISOString();
@@ -238,34 +329,40 @@ export const useActionStore = create<ActionState>()(
               : rule
           ),
         }));
+
+        if (!logData.simulated && hasActiveSession()) {
+          void actionsApi.createLog(logData);
+        }
       },
 
-      clearLogs: () => set({ logs: [] }),
+      clearLogs: () => {
+        set({ logs: [] });
+        if (hasActiveSession() && canManageActions()) {
+          void actionsApi
+            .clearLogs()
+            .catch((err) => logger.warn('[actionStore] Erro ao limpar logs no servidor:', err));
+        }
+      },
 
-      resetDefaultRules: () =>
+      resetDefaultRules: () => {
         set({
           rules: DEFAULT_AUTOMATION_RULES,
-        }),
+        });
+        if (hasActiveSession() && canManageActions()) {
+          void actionsApi
+            .resetDefaults()
+            .then((rules) => set({ rules }))
+            .catch((err) => logger.warn('[actionStore] Erro ao restaurar regras padrão no servidor:', err));
+        }
+      },
     }),
     {
-      name: 'sgp-actions-storage-v2',
-      merge: (persistedState, currentState) => {
-        const persisted = persistedState as Partial<ActionState> | undefined;
-        if (!persisted || !Array.isArray(persisted.rules)) {
-          return currentState;
-        }
-        // Garante que novas regras padrão (como a #5 de impressão) apareçam mesmo se já havia localStorage salvo
-        const existingIds = new Set(persisted.rules.map((r) => r.id));
-        const missingDefaults = DEFAULT_AUTOMATION_RULES.filter(
-          (r) => !existingIds.has(r.id)
-        );
-        return {
-          ...currentState,
-          ...persisted,
-          rules: [...persisted.rules, ...missingDefaults],
-        };
-      },
+      name: 'sgp-actions-storage-v3',
+      partialize: (state) => ({
+        rules: state.rules,
+        logs: state.logs,
+        lastSyncedAt: state.lastSyncedAt,
+      }),
     }
   )
 );
-

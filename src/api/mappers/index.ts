@@ -430,9 +430,9 @@ export const mapUserFromApi = (user: UserApi): UserEntity => ({
     id: user.id,
     username: user.username,
     is_admin: Boolean(user.is_admin),
+    can_use_actions: Boolean(user.can_use_actions),
     is_active: Boolean(user.is_active),
     setor: user.setor ?? undefined,
-    password_plain: user.password_plain ?? undefined,
     created_at: user.created_at ?? undefined,
 });
 
@@ -441,6 +441,7 @@ export const buildUserCreatePayload = (payload: UserCreatePayload): Record<strin
         username: payload.username,
         password: payload.password,
         is_admin: payload.is_admin ?? false,
+        can_use_actions: payload.can_use_actions ?? false,
         is_active: payload.is_active ?? true,
         setor: payload.setor ?? 'geral',
     });
@@ -450,6 +451,7 @@ export const buildUserUpdatePayload = (payload: UserUpdatePayload): Record<strin
     if (payload.username !== undefined) update.username = payload.username;
     if (payload.password) update.password = payload.password;
     if (payload.is_admin !== undefined) update.is_admin = payload.is_admin;
+    if (payload.can_use_actions !== undefined) update.can_use_actions = payload.can_use_actions;
     if (payload.is_active !== undefined) update.is_active = payload.is_active;
     if (payload.setor !== undefined) update.setor = payload.setor;
     return sanitizePayload(update);

@@ -4,6 +4,7 @@ import { resourcesApi } from '@/api/endpoints/resources';
 import { ToastAction, type ToastActionElement } from '@/components/ui/toast';
 import { toast } from '@/hooks/use-toast';
 import { useActionStore } from '@/store/actionStore';
+import { useAuthStore } from '@/store/authStore';
 import { useDesignerNotificationStore } from '@/store/designerNotificationStore';
 import { OrderStatus, OrderWithItems } from '@/types';
 import {
@@ -25,6 +26,14 @@ export interface TriggerEventContext {
   respectDelay?: boolean;
 }
 
+export const SERVER_HANDLED_EFFECTS = new Set(['set_priority_high', 'deduct_stock', 'webhook']);
+
+export function matchesTargetSetores(rule: AutomationRule, userSetor?: string | null): boolean {
+  const targets = rule.targetSetores;
+  if (!targets || targets.length === 0) return true;
+  const effectiveSetor = (userSetor ?? useAuthStore.getState().setor ?? 'geral').toLowerCase();
+  return targets.some((s) => s.toLowerCase() === effectiveSetor);
+}
 export const DEFAULT_ACTION_DELAY_SECONDS = 6;
 const DEDUP_TTL_MS = 8000;
 const recentEventKeys = new Map<string, number>();
@@ -34,12 +43,17 @@ const pendingOrderTimers = new Map<
 >();
 
 export function cancelScheduledStageEvent(orderId: number, stage: string): void {
-  const key = `${orderId}:stage_changed:${stage}`;
-  const existing = pendingOrderTimers.get(key);
-  if (existing) {
-    clearTimeout(existing.timer);
-    pendingOrderTimers.delete(key);
-    existing.cancel();
+  const prefix = `${orderId}:stage_changed:${stage}`;
+  let cancelledAny = false;
+  for (const [key, entry] of pendingOrderTimers.entries()) {
+    if (key === prefix || key.startsWith(`${prefix}:`)) {
+      clearTimeout(entry.timer);
+      pendingOrderTimers.delete(key);
+      entry.cancel();
+      cancelledAny = true;
+    }
+  }
+  if (cancelledAny) {
     // Remove também da lista de deduplicação para permitir novo disparo caso seja marcado novamente
     for (const dedupKey of recentEventKeys.keys()) {
       if (dedupKey.startsWith(`stage_changed:${orderId}:`)) {
@@ -436,7 +450,6 @@ async function executeEffect(
     }
 
     case 'set_priority_high': {
-      order.prioridade = 'ALTA';
       if (!simulated && order.id > 0) {
         try {
           await apiClient.patch(`/pedidos/${order.id}`, { prioridade: 'ALTA' });
@@ -569,7 +582,7 @@ export async function evaluateOrderEvent(context: TriggerEventContext): Promise<
 
   // Deduplicação para evitar disparo duplo entre resposta HTTP local e evento WebSocket
   if (!simulated) {
-    const stageKey = changedStages.sort().join(',');
+    const stageKey = [...changedStages].sort().join(',');
     const dedupKey = `${trigger}:${order.id}:${stageKey}:${order.status}`;
     if (isDuplicateEvent(dedupKey)) {
       logger.debug(`[actionEngine] Evento duplicado ignorado: ${dedupKey}`);
@@ -587,6 +600,11 @@ export async function evaluateOrderEvent(context: TriggerEventContext): Promise<
   const matchedRules: AutomationRule[] = [];
 
   for (const rule of activeRules) {
+    // Em eventos reais, respeita o filtro de setores destino da regra
+    if (!simulated && !matchesTargetSetores(rule)) {
+      continue;
+    }
+
     // Se o gatilho for mudança de etapa de produção, verifica se a etapa específica foi marcada neste evento
     if (trigger === 'stage_changed') {
       const targetStage = rule.triggerStage || 'any';
@@ -614,49 +632,55 @@ export async function evaluateOrderEvent(context: TriggerEventContext): Promise<
     return [];
   }
 
-  // Aguarda um único delay (padrão: 6 segundos em eventos reais) antes de disparar as ações correspondentes
-  if (respectDelay) {
-    const maxDelaySec = Math.max(
-      0,
-      ...matchedRules.map((r) => r.delaySeconds ?? DEFAULT_ACTION_DELAY_SECONDS)
-    );
-    if (maxDelaySec > 0) {
-      const timerKeys =
-        trigger === 'stage_changed' && changedStages.length > 0
-          ? changedStages.map((st) => `${order.id}:stage_changed:${st}`)
-          : [`${order.id}:${trigger}`];
+  const hasAuthenticatedServerSession =
+    !simulated &&
+    Boolean(useAuthStore.getState().isAuthenticated && useAuthStore.getState().sessionToken);
 
-      const wasCancelled = await new Promise<boolean>((resolve) => {
-        const timer = setTimeout(() => {
-          timerKeys.forEach((k) => pendingOrderTimers.delete(k));
-          resolve(false);
-        }, maxDelaySec * 1000);
+  const runRuleWithOwnDelay = async (rule: AutomationRule): Promise<ActionExecutionLog | null> => {
+    const effectsToRun = hasAuthenticatedServerSession
+      ? rule.effects.filter((e) => !SERVER_HANDLED_EFFECTS.has(e.type))
+      : rule.effects;
 
-        const cancel = () => resolve(true);
+    if (effectsToRun.length === 0) {
+      return null;
+    }
 
-        timerKeys.forEach((k) => {
-          const prev = pendingOrderTimers.get(k);
-          if (prev) {
-            clearTimeout(prev.timer);
-            prev.cancel();
-          }
-          pendingOrderTimers.set(k, { timer, cancel });
+    if (respectDelay) {
+      const delaySec = Math.max(0, rule.delaySeconds ?? DEFAULT_ACTION_DELAY_SECONDS);
+      if (delaySec > 0) {
+        const timerKeys =
+          trigger === 'stage_changed' && changedStages.length > 0
+            ? changedStages.map((st) => `${order.id}:stage_changed:${st}:${rule.id}`)
+            : [`${order.id}:${trigger}:${rule.id}`];
+
+        const wasCancelled = await new Promise<boolean>((resolve) => {
+          const timer = setTimeout(() => {
+            timerKeys.forEach((k) => pendingOrderTimers.delete(k));
+            resolve(false);
+          }, delaySec * 1000);
+
+          const cancel = () => resolve(true);
+
+          timerKeys.forEach((k) => {
+            const prev = pendingOrderTimers.get(k);
+            if (prev) {
+              clearTimeout(prev.timer);
+              prev.cancel();
+            }
+            pendingOrderTimers.set(k, { timer, cancel });
+          });
         });
-      });
 
-      if (wasCancelled) {
-        return [];
+        if (wasCancelled) {
+          return null;
+        }
       }
     }
-  }
 
-  const executedLogs: ActionExecutionLog[] = [];
-
-  for (const rule of matchedRules) {
     const details: string[] = [];
     let overallStatus: 'success' | 'warning' | 'error' = 'success';
 
-    for (const effect of rule.effects) {
+    for (const effect of effectsToRun) {
       const result = await executeEffect(effect, order, rule, simulated);
       details.push(result.detail);
       if (result.status === 'error') {
@@ -680,14 +704,15 @@ export async function evaluateOrderEvent(context: TriggerEventContext): Promise<
     };
 
     useActionStore.getState().recordExecution(logPayload);
-    executedLogs.push({
+    return {
       ...logPayload,
-      id: `sim-${Date.now()}`,
+      id: `sim-${Date.now()}-${rule.id}`,
       executedAt: new Date().toISOString(),
-    });
-  }
+    };
+  };
 
-  return executedLogs;
+  const results = await Promise.all(matchedRules.map(runRuleWithOwnDelay));
+  return results.filter((log): log is ActionExecutionLog => log !== null);
 }
 
 /**

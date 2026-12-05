@@ -2,18 +2,24 @@ name: Frontend CI
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - "chore/**"
+      - "feat/**"
+      - "fix/**"
     paths-ignore:
       - "updater/**"
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  test-and-build:
+    name: Testes (Vitest) & Build (Vite/TS)
     runs-on: ubuntu-latest
 
     steps:
@@ -33,5 +39,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck
+      - name: Rodar testes unitários (Vitest)
+        run: pnpm test --run
+
+      - name: Typecheck & Build
         run: pnpm run build

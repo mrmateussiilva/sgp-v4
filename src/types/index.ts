@@ -297,6 +297,7 @@ export interface LoginResponse {
   user_id?: number;
   username?: string;
   is_admin?: boolean;
+  can_use_actions?: boolean;
   setor?: string;
   session_token?: string;
   message: string;
