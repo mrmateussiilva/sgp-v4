@@ -84,6 +84,7 @@ const GestaoUsuarios = lazyWithRetry(() => import('./admin/GestaoUsuarios'));
 const GestaoMaquinas = lazyWithRetry(() => import('./admin/GestaoMaquinas'));
 const GestaoBackups = lazyWithRetry(() => import('./admin/GestaoBackups'));
 const GestaoReposicoes = lazyWithRetry(() => import('./admin/GestaoReposicoes'));
+const GestaoAuditoria = lazyWithRetry(() => import('./admin/GestaoAuditoria'));
 const MaterialAnalysis = lazyWithRetry(() => import('./MaterialAnalysis'));
 const ProducaoMaquinas = lazyWithRetry(() =>
   import('./ProducaoMaquinas').then((module) => ({ default: module.ProducaoMaquinas }))
@@ -953,6 +954,14 @@ export default function Dashboard() {
                     element={
                       <ProtectedRoute requireAdmin={true}>
                         <GestaoBackups />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/auditoria"
+                    element={
+                      <ProtectedRoute requireAdmin={true}>
+                        <GestaoAuditoria />
                       </ProtectedRoute>
                     }
                   />

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Package, Palette, Users, Truck, CreditCard, Settings, FileText, Monitor, Zap, Database, Repeat } from 'lucide-react';
+import { Package, Palette, Users, Truck, CreditCard, Settings, FileText, Monitor, Zap, Database, Repeat, ShieldCheck } from 'lucide-react';
 import { reposicoesApi } from '@/api/endpoints/reposicoes';
+import { auditApi } from '@/api/endpoints/audit';
 import { AdminStatusBanner } from '@/components/admin/AdminStatusBanner';
 import { AdminModuleSection } from '@/components/admin/AdminModuleSection';
 import { AdminModule } from '@/components/admin/AdminModuleCard';
 
 export default function Admin() {
   const [reposicoes, setReposicoes] = useState<{ abertas: number; atrasadas: number } | null>(null);
+  const [auditFailures, setAuditFailures] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -16,10 +18,23 @@ export default function Admin() {
         if (active) setReposicoes({ abertas: res.counts.abertas ?? 0, atrasadas: res.counts.atrasadas ?? 0 });
       })
       .catch(() => {});
+    auditApi
+      .listAuditLogs({ success: false, limit: 20 })
+      .then((rows) => {
+        if (active) setAuditFailures(rows.length);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
   }, []);
+
+  const auditStats =
+    auditFailures === null
+      ? 'Acessos e ações'
+      : auditFailures > 0
+        ? `${auditFailures}${auditFailures >= 20 ? '+' : ''} alerta${auditFailures > 1 ? 's' : ''}`
+        : 'Sem alertas';
 
   const reposicoesStats = !reposicoes
     ? 'Acompanhar'
@@ -132,6 +147,14 @@ export default function Admin() {
       color: 'text-emerald-600',
       stats: 'Automático',
       status: 'ok',
+    },
+    {
+      title: 'Trilha de Auditoria',
+      icon: ShieldCheck,
+      path: '/dashboard/admin/auditoria',
+      color: 'text-indigo-600',
+      stats: auditStats,
+      status: auditFailures && auditFailures > 0 ? 'attention' : 'ok',
     },
   ];
 

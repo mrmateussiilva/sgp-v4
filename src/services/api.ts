@@ -7,6 +7,7 @@ import { maquinasApi } from '../api/endpoints/maquinas';
 import { printLogsApi } from '../api/endpoints/printLogs';
 import { backupsApi } from '../api/endpoints/backups';
 import { reposicoesApi } from '../api/endpoints/reposicoes';
+import { auditApi } from '../api/endpoints/audit';
 
 /**
  * @deprecated Legacy monolithic API service. Use individual modules from `src/api/` instead.
@@ -24,6 +25,7 @@ export const api = {
   createReposicao: reposicoesApi.createReposicao,
   getBackups: backupsApi.getBackups,
   createManualBackup: backupsApi.createManualBackup,
+  listAuditLogs: auditApi.listAuditLogs,
   getOrdersPaginated: ordersApi.getOrdersPaginated,
   getOrdersPaginatedForTable: ordersApi.getOrdersPaginated, // Alias for now, as implementation is identical in logic
   getPendingOrdersLight: ordersApi.getPendingOrdersLight,
