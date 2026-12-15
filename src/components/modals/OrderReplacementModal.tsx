@@ -97,6 +97,7 @@ export function OrderReplacementModal() {
                         </Label>
                         <Input
                             id="replacement-motivo"
+                            noUppercase
                             value={motivo}
                             onChange={(e) => setMotivo(e.target.value)}
                             placeholder="Ex.: Erro de impressão na borda direita"

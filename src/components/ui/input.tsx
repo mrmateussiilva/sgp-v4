@@ -21,12 +21,13 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
     // Combina refs
     React.useImperativeHandle(ref, () => inputRef.current as HTMLInputElement);
 
-    // Sincroniza valor externo quando não está focado
+    // Sincroniza valor externo controlado (incluindo resets/presets enquanto focado)
     React.useEffect(() => {
-      if (!isFocused) {
-        setLocalValue(value as string || '');
+      if (value !== undefined) {
+        const nextVal = String(value ?? '');
+        setLocalValue((prev) => (prev === nextVal ? prev : nextVal));
       }
-    }, [value, isFocused]);
+    }, [value]);
 
     const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
       setIsFocused(true);
