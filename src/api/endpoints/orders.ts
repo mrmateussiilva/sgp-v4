@@ -32,6 +32,7 @@ import {
     cancelScheduledStageEvent,
     cancelAllScheduledOrderEvents,
 } from '../../services/actionEngine';
+import { reposicoesApi } from './reposicoes';
 import { ProductionStageKey } from '../../types/actions';
 
 // Cache constants
@@ -103,6 +104,16 @@ const STATUS_MAP: Record<OrderStatus, string> = {
     [OrderStatus.Cancelado]: 'cancelado',
 };
 
+export interface ExtraOrderQueryFilters {
+    overdue?: boolean;
+    vendedor?: string;
+    designer?: string;
+    cidade_cliente?: string;
+    forma_envio?: string;
+    etapas?: string[];
+    updated_since?: string;
+}
+
 interface FetchOrdersParams {
     skip?: number;
     limit?: number;
@@ -113,6 +124,30 @@ interface FetchOrdersParams {
     tipo_producao?: string;
     is_pronto?: boolean;
     date_mode?: string;
+    overdue?: boolean;
+    vendedor?: string;
+    designer?: string;
+    cidade_cliente?: string;
+    forma_envio?: string;
+    etapas?: string[];
+    updated_since?: string;
+}
+
+function serializeOrdersParams(params: Record<string, unknown>): string {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+        if (value === undefined || value === null || value === '') continue;
+        if (Array.isArray(value)) {
+            for (const item of value) {
+                if (item !== undefined && item !== null && item !== '') {
+                    search.append(key, String(item));
+                }
+            }
+        } else {
+            search.append(key, String(value));
+        }
+    }
+    return search.toString();
 }
 
 const inFlightRequests = new Map<string, Promise<PaginatedOrders>>();
@@ -171,7 +206,8 @@ const fetchOrdersPaginated = async (
     data_fim?: string,
     tipo_producao?: string,
     is_pronto?: boolean,
-    date_mode?: string
+    date_mode?: string,
+    extraFilters?: ExtraOrderQueryFilters
 ): Promise<PaginatedOrders> => {
     requireSessionToken();
 
@@ -202,6 +238,27 @@ const fetchOrdersPaginated = async (
     if (date_mode) {
         params.date_mode = date_mode;
     }
+    if (extraFilters?.overdue !== undefined) {
+        params.overdue = extraFilters.overdue;
+    }
+    if (extraFilters?.vendedor) {
+        params.vendedor = extraFilters.vendedor;
+    }
+    if (extraFilters?.designer) {
+        params.designer = extraFilters.designer;
+    }
+    if (extraFilters?.cidade_cliente) {
+        params.cidade_cliente = extraFilters.cidade_cliente;
+    }
+    if (extraFilters?.forma_envio) {
+        params.forma_envio = extraFilters.forma_envio;
+    }
+    if (extraFilters?.etapas && extraFilters.etapas.length > 0) {
+        params.etapas = extraFilters.etapas;
+    }
+    if (extraFilters?.updated_since) {
+        params.updated_since = extraFilters.updated_since;
+    }
 
     const cacheKey = JSON.stringify(params);
     const existing = inFlightRequests.get(cacheKey);
@@ -212,7 +269,10 @@ const fetchOrdersPaginated = async (
 
     const promise = (async () => {
         try {
-            const response = await apiClient.get<unknown>('/pedidos/', { params });
+            const response = await apiClient.get<unknown>('/pedidos/', {
+                params,
+                paramsSerializer: (p) => serializeOrdersParams(p as Record<string, unknown>),
+            });
             const allData = extractOrdersArray(response.data).map(mapPedidoFromApi);
 
             // Verifica se há mais páginas
@@ -251,6 +311,18 @@ const fetchOrdersPaginated = async (
 };
 
 const LIGHT_LIST_LIMIT = 500;
+const FULL_FETCH_PAGE_SIZE = 1000;
+const MAX_FULL_FETCH_PAGES = 25;
+
+export interface GetOrdersFilters {
+    status?: OrderStatus;
+    cliente?: string;
+    data_inicio?: string;
+    data_fim?: string;
+    date_mode?: string;
+    tipo_producao?: string;
+    is_pronto?: boolean;
+}
 
 export interface OrdersListFilters {
     page?: number;
@@ -271,10 +343,48 @@ export interface EnviosReportOptions {
 
 // Exporting the API object
 export const ordersApi = {
-    getOrders: async (): Promise<OrderWithItems[]> => {
+    getOrders: async (filters?: GetOrdersFilters): Promise<OrderWithItems[]> => {
         requireSessionToken();
-        const response = await apiClient.get<unknown>('/pedidos/');
-        return extractOrdersArray(response.data).map(mapPedidoFromApi);
+        const allOrders: OrderWithItems[] = [];
+
+        for (let pageIndex = 0; pageIndex < MAX_FULL_FETCH_PAGES; pageIndex++) {
+            const params: FetchOrdersParams = {
+                skip: pageIndex * FULL_FETCH_PAGE_SIZE,
+                limit: FULL_FETCH_PAGE_SIZE,
+            };
+
+            if (filters?.status) {
+                params.status = STATUS_MAP[filters.status] || filters.status;
+            }
+            if (filters?.cliente) {
+                params.cliente = filters.cliente;
+            }
+            if (filters?.data_inicio) {
+                params.data_inicio = filters.data_inicio;
+            }
+            if (filters?.data_fim) {
+                params.data_fim = filters.data_fim;
+            }
+            if (filters?.date_mode) {
+                params.date_mode = filters.date_mode;
+            }
+            if (filters?.tipo_producao) {
+                params.tipo_producao = filters.tipo_producao;
+            }
+            if (filters?.is_pronto !== undefined) {
+                params.is_pronto = filters.is_pronto;
+            }
+
+            const response = await apiClient.get<unknown>('/pedidos/', { params });
+            const chunk = extractOrdersArray(response.data).map(mapPedidoFromApi);
+            allOrders.push(...chunk);
+
+            if (chunk.length < FULL_FETCH_PAGE_SIZE) {
+                break;
+            }
+        }
+
+        return allOrders;
     },
 
     getOrdersPaginated: async (
@@ -286,9 +396,21 @@ export const ordersApi = {
         data_fim?: string,
         tipo_producao?: string,
         is_pronto?: boolean,
-        date_mode?: string
+        date_mode?: string,
+        extraFilters?: ExtraOrderQueryFilters
     ): Promise<PaginatedOrders> => {
-        return await fetchOrdersPaginated(page, pageSize, status, cliente, data_inicio, data_fim, tipo_producao, is_pronto, date_mode);
+        return await fetchOrdersPaginated(
+            page,
+            pageSize,
+            status,
+            cliente,
+            data_inicio,
+            data_fim,
+            tipo_producao,
+            is_pronto,
+            date_mode,
+            extraFilters
+        );
     },
 
     /** Até 500 pedidos pendentes (is_pronto = false), sem paginação para o chamador. */
@@ -655,12 +777,15 @@ export const ordersApi = {
         options?: {
             data_entrega?: string;
             zeroValues?: boolean;
+            motivo?: string;
         }
     ): Promise<OrderWithItems> => {
         requireSessionToken();
 
         // Busca o pedido original
         const original = await ordersApi.getOrderById(orderId);
+        const trimmedMotivo = (options?.motivo || '').trim()
+            || (options?.zeroValues ? 'Reposição cortesia (valores zerados)' : 'Reposição com valores originais');
 
         // Prepara os itens para o novo pedido (remove IDs)
         const newItems = original.items.map((item) => ({
@@ -729,7 +854,7 @@ export const ordersApi = {
             forma_envio: original.forma_envio,
             forma_pagamento_id: original.forma_pagamento_id,
             prioridade: original.prioridade,
-            observacao: `[REPOSIÇÃO${options?.zeroValues ? ' CORTESIA' : ''}] Baseado no pedido #${original.numero || original.id}${original.observacao ? ' - ' + original.observacao : ''}`,
+            observacao: `[REPOSIÇÃO${options?.zeroValues ? ' CORTESIA' : ''}] Baseado no pedido #${original.numero || original.id} | Motivo: ${trimmedMotivo}${original.observacao ? ' - ' + original.observacao : ''}`,
             status: OrderStatus.Pendente, // Sempre resetado para Pendente
             valor_frete: options?.zeroValues ? 0 : (typeof original.valor_frete === 'string' ? parseFloat(original.valor_frete) : original.valor_frete),
             items: newItems,
@@ -737,6 +862,25 @@ export const ordersApi = {
 
         const newOrder = await ordersApi.createOrder(createRequest);
         logger.info(`[createReplacementOrder] Ficha de reposição criada para pedido ${orderId} como ${newOrder.id}`);
+
+        // Registra o vínculo oficial em /reposicoes (idempotente por replacement_order_id)
+        try {
+            const deliveryDate = (createRequest.data_entrega || '').slice(0, 10) || null;
+            await reposicoesApi.createReposicao({
+                order_id: orderId,
+                replacement_order_id: newOrder.id,
+                zero_values: Boolean(options?.zeroValues),
+                motivo: trimmedMotivo,
+                prioridade: original.prioridade === 'ALTA' ? 'ALTA' : 'NORMAL',
+                data_entrega_prevista: deliveryDate,
+                observacao: createRequest.observacao,
+            });
+        } catch (linkError) {
+            logger.warn(
+                `[createReplacementOrder] Ficha #${newOrder.id} criada, mas falhou ao registrar vínculo em /reposicoes:`,
+                linkError
+            );
+        }
 
         return newOrder;
     },

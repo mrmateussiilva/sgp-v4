@@ -15,6 +15,7 @@ vi.mock('@/services/actionEngine', () => ({
 
 import { apiClient } from '@/api/client';
 import { ordersApi } from '@/api/endpoints/orders';
+import { useAuthStore } from '@/store/authStore';
 import { OrderStatus } from '@/types';
 
 const page = (orders: unknown[]) => ({ orders, total: orders.length, page: 1, page_size: 500 });
@@ -140,6 +141,167 @@ describe('ordersApi — helpers de listagem', () => {
       vi.mocked(apiClient.delete).mockRejectedValue(new Error('403'));
 
       await expect(ordersApi.deleteAllOrders()).rejects.toThrow('403');
+    });
+  });
+
+  describe('getOrders (paginação automática e filtros)', () => {
+    beforeEach(() => {
+      useAuthStore.setState({ sessionToken: 'test-token' });
+    });
+
+    it('pagina automaticamente em blocos de 1000 sem truncar no default de 100 do backend', async () => {
+      const firstBatch = Array.from({ length: 1000 }, (_, i) => ({
+        id: i + 1,
+        numero: String(i + 1),
+        cliente: `Cliente ${i + 1}`,
+        status: 'pendente',
+        items: [],
+      }));
+      const secondBatch = [
+        { id: 1001, numero: '1001', cliente: 'Cliente 1001', status: 'pendente', items: [] },
+      ];
+
+      vi.mocked(apiClient.get)
+        .mockResolvedValueOnce({ data: firstBatch } as never)
+        .mockResolvedValueOnce({ data: secondBatch } as never);
+
+      const result = await ordersApi.getOrders({
+        data_inicio: '2026-01-01',
+        data_fim: '2026-12-31',
+        date_mode: 'criacao',
+      });
+
+      expect(result).toHaveLength(1001);
+      expect(apiClient.get).toHaveBeenNthCalledWith(1, '/pedidos/', {
+        params: {
+          skip: 0,
+          limit: 1000,
+          data_inicio: '2026-01-01',
+          data_fim: '2026-12-31',
+          date_mode: 'criacao',
+        },
+      });
+      expect(apiClient.get).toHaveBeenNthCalledWith(2, '/pedidos/', {
+        params: {
+          skip: 1000,
+          limit: 1000,
+          data_inicio: '2026-01-01',
+          data_fim: '2026-12-31',
+          date_mode: 'criacao',
+        },
+      });
+    });
+  });
+
+  describe('filtros indexados e vínculo oficial de reposições', () => {
+    beforeEach(() => {
+      paginated.mockRestore();
+      useAuthStore.setState({ sessionToken: 'test-token' });
+    });
+
+    it('getOrdersPaginated envia filtros indexados e serializa etapas sem colchetes para FastAPI', async () => {
+      vi.mocked(apiClient.get).mockResolvedValueOnce({ data: [] } as never);
+
+      await ordersApi.getOrdersPaginated(
+        1,
+        50,
+        undefined,
+        'Maria',
+        undefined,
+        undefined,
+        'painel',
+        false,
+        undefined,
+        {
+          vendedor: 'João',
+          designer: 'Ana',
+          cidade_cliente: 'Campinas',
+          forma_envio: 'Sedex',
+          etapas: ['financeiro', 'costura'],
+          overdue: true,
+        }
+      );
+
+      expect(apiClient.get).toHaveBeenCalledWith(
+        '/pedidos/',
+        expect.objectContaining({
+          params: expect.objectContaining({
+            cliente: 'Maria',
+            tipo_producao: 'painel',
+            is_pronto: false,
+            vendedor: 'João',
+            designer: 'Ana',
+            cidade_cliente: 'Campinas',
+            forma_envio: 'Sedex',
+            etapas: ['financeiro', 'costura'],
+            overdue: true,
+          }),
+          paramsSerializer: expect.any(Function),
+        })
+      );
+
+      const callConfig = vi.mocked(apiClient.get).mock.calls[0][1] as {
+        params: Record<string, unknown>;
+        paramsSerializer: (p: Record<string, unknown>) => string;
+      };
+      const serialized = callConfig.paramsSerializer(callConfig.params);
+      expect(serialized).toContain('etapas=financeiro&etapas=costura');
+      expect(serialized).not.toContain('etapas%5B%5D');
+    });
+
+    it('createReplacementOrder registra vínculo em POST /reposicoes/ com replacement_order_id e zero_values', async () => {
+      vi.mocked(apiClient.get).mockResolvedValueOnce({
+        data: {
+          id: 10,
+          numero: '0010',
+          cliente: 'Cliente X',
+          cidade_cliente: 'São Paulo',
+          data_entrada: '2026-12-01',
+          data_entrega: '2026-12-20',
+          prioridade: 'ALTA',
+          valor_frete: '25.00',
+          status: 'pendente',
+          items: [],
+        },
+      } as never);
+      vi.mocked(apiClient.post)
+        .mockResolvedValueOnce({
+          data: {
+            id: 77,
+            numero: '0077',
+            cliente: 'Cliente X',
+            status: 'pendente',
+            items: [],
+          },
+        } as never)
+        .mockResolvedValueOnce({
+          data: {
+            id: 1,
+            numero: 'REP-1',
+            order_id: 10,
+            replacement_order_id: 77,
+            zero_values: true,
+            motivo: 'Erro de impressão',
+          },
+        } as never);
+
+      const created = await ordersApi.createReplacementOrder(10, {
+        zeroValues: true,
+        motivo: 'Erro de impressão',
+      });
+
+      expect(created.id).toBe(77);
+      expect(apiClient.post).toHaveBeenNthCalledWith(
+        2,
+        '/reposicoes/',
+        expect.objectContaining({
+          order_id: 10,
+          replacement_order_id: 77,
+          zero_values: true,
+          motivo: 'Erro de impressão',
+          prioridade: 'ALTA',
+        })
+      );
     });
   });
 });

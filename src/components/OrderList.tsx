@@ -297,6 +297,7 @@ export default function OrderList() {
   const selectedOrder = useOrderStore((state) => state.selectedOrder);
   const [printedOrderIds, setPrintedOrderIds] = useState<Set<number>>(() => new Set(orderListCache.printedOrderIds));
   const [draftsCount, setDraftsCount] = useState<number | null>(() => orderListCache.draftsCount);
+  const [summaryCidades, setSummaryCidades] = useState<string[]>([]);
   const [tabTotals, setTabTotals] = useState<{
     pending?: number;
     ready?: number;
@@ -355,44 +356,74 @@ export default function OrderList() {
     setOrderListCache,
   ]);
 
-  // Carrega contagens iniciais em segundo plano (Rascunhos, Prontos e Pendentes)
+  // Carrega contagens iniciais e lista global de cidades via /pedidos/summary (1 requisição leve).
+  // Mantém fallback legado caso o servidor não retorne tab_counts.
   useEffect(() => {
     let active = true;
 
-    api.listarRascunhos().then((drafts) => {
-      if (active) {
-        const len = drafts.length || 0;
-        setDraftsCount(len);
-        setTabTotals((prev) => ({ ...prev, drafts: len }));
-      }
-    }).catch(() => {});
+    const loadSummaryCounts = async () => {
+      if (typeof api.getDashboardSummary === 'function') {
+        try {
+          const summary = await api.getDashboardSummary();
+          if (!active) return;
 
-    // Contagem de prontos via consulta rápida de paginação
-    if (typeof api.getOrdersPaginated === 'function') {
-      api.getOrdersPaginated(1, 1, undefined, undefined, undefined, undefined, undefined, true)
-        .then((res) => {
-          if (active && res && typeof res.total === 'number') {
-            setTabTotals((prev) => ({ ...prev, ready: res.total }));
+          if (Array.isArray(summary?.cidades) && summary.cidades.length > 0) {
+            setSummaryCidades(summary.cidades);
           }
-        })
-        .catch(() => {});
-    }
 
-    // Contagem de pendentes e atrasados para manter os chips sempre preenchidos
-    api.getPendingOrdersLight().then((pendingList) => {
-      if (active && Array.isArray(pendingList)) {
-        const pCount = pendingList.filter((o) => !o.pronto && !o.rascunho).length;
-        const dCount = pendingList.filter((o) => {
-          const isOverdue = calcOrderUrgency(o.data_entrega ?? null).type === 'overdue';
-          return isOverdue && !o.pronto && !o.rascunho;
-        }).length;
-        setTabTotals((prev) => ({
-          ...prev,
-          pending: pCount,
-          delayed: dCount,
-        }));
+          if (summary?.tab_counts) {
+            setDraftsCount(summary.tab_counts.drafts);
+            setTabTotals({
+              all: summary.tab_counts.all,
+              pending: summary.tab_counts.pending,
+              delayed: summary.tab_counts.delayed,
+              ready: summary.tab_counts.ready,
+              drafts: summary.tab_counts.drafts,
+            });
+            return;
+          }
+        } catch {
+          // fallback legado abaixo
+        }
       }
-    }).catch(() => {});
+
+      if (!active) return;
+
+      api.listarRascunhos().then((drafts) => {
+        if (active) {
+          const len = drafts.length || 0;
+          setDraftsCount(len);
+          setTabTotals((prev) => ({ ...prev, drafts: len }));
+        }
+      }).catch(() => {});
+
+      if (typeof api.getOrdersPaginated === 'function') {
+        api.getOrdersPaginated(1, 1, undefined, undefined, undefined, undefined, undefined, true)
+          .then((res) => {
+            if (active && res && typeof res.total === 'number') {
+              setTabTotals((prev) => ({ ...prev, ready: res.total }));
+            }
+          })
+          .catch(() => {});
+      }
+
+      api.getPendingOrdersLight().then((pendingList) => {
+        if (active && Array.isArray(pendingList)) {
+          const pCount = pendingList.filter((o) => !o.pronto && !o.rascunho).length;
+          const dCount = pendingList.filter((o) => {
+            const isOverdue = calcOrderUrgency(o.data_entrega ?? null).type === 'overdue';
+            return isOverdue && !o.pronto && !o.rascunho;
+          }).length;
+          setTabTotals((prev) => ({
+            ...prev,
+            pending: pCount,
+            delayed: dCount,
+          }));
+        }
+      }).catch(() => {});
+    };
+
+    void loadSummaryCounts();
 
     return () => { active = false; };
   }, []);
@@ -495,15 +526,16 @@ export default function OrderList() {
   }, []);
 
   useEffect(() => {
-    const uniqueCidades = Array.from(
-      new Set(
-        orders
+    const mergedCidades = Array.from(
+      new Set([
+        ...summaryCidades.map((cidade) => cidade.trim()).filter(Boolean),
+        ...orders
           .map((order) => order.cidade_cliente?.trim())
-          .filter((cidade): cidade is string => Boolean(cidade))
-      )
+          .filter((cidade): cidade is string => Boolean(cidade)),
+      ])
     ).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-    setCidades(uniqueCidades);
-  }, [orders]);
+    setCidades(mergedCidades);
+  }, [orders, summaryCidades]);
 
   const extractErrorMessage = (error: unknown): string => {
     if (error instanceof Error) {
@@ -534,7 +566,7 @@ export default function OrderList() {
 
   const loadOrders = useCallback(async (forceRefresh: boolean = false) => {
     const hasSearch = Boolean(activeSearchTerm && activeSearchTerm.trim().length > 0);
-    // Filtros que NÃO são suportados nativamente pelo endpoint de paginação do backend
+    // Filtros avançados agora são enviados diretamente aos índices do backend (m007)
     const hasClientSideOnlyFilters =
       selectedStatuses.length > 0 ||
       Boolean(selectedVendedor) ||
@@ -542,6 +574,16 @@ export default function OrderList() {
       Boolean(selectedCidade) ||
       Boolean(selectedFormaEnvio) ||
       Boolean(selectedTipoProducao);
+
+    const serverExtraFilters = hasClientSideOnlyFilters
+      ? {
+          vendedor: selectedVendedor || undefined,
+          designer: selectedDesigner || undefined,
+          cidade_cliente: selectedCidade || undefined,
+          forma_envio: selectedFormaEnvio || undefined,
+          etapas: selectedStatuses.length > 0 ? selectedStatuses : undefined,
+        }
+      : undefined;
 
     const isFrontendPaginated =
       hasClientSideOnlyFilters ||
@@ -555,6 +597,12 @@ export default function OrderList() {
       dateTo,
       activeSearchTerm: activeSearchTerm || undefined,
       hasClientSideOnlyFilters,
+      selectedStatuses,
+      selectedVendedor: selectedVendedor || undefined,
+      selectedDesigner: selectedDesigner || undefined,
+      selectedCidade: selectedCidade || undefined,
+      selectedFormaEnvio: selectedFormaEnvio || undefined,
+      selectedTipoProducao: selectedTipoProducao || undefined,
       page: isFrontendPaginated ? 1 : page,
       rowsPerPage: isFrontendPaginated ? undefined : rowsPerPage,
     });
@@ -586,11 +634,15 @@ export default function OrderList() {
         if (hasClientSideOnlyFilters) {
           const paginatedData = await api.getOrdersPaginatedForTable(
             1,
-            100,
+            200,
             undefined, // status - todos
             activeSearchTerm || undefined,
             dateFrom || undefined,
-            dateTo || undefined
+            dateTo || undefined,
+            selectedTipoProducao || undefined,
+            undefined,
+            undefined,
+            serverExtraFilters
           );
           setOrders(paginatedData.orders);
           setTotalPages(Math.ceil(paginatedData.orders.length / currentPageSize) || 1);
@@ -613,16 +665,21 @@ export default function OrderList() {
         }
       } else if (productionStatusFilter === 'pending' || productionStatusFilter === 'delayed') {
         let all;
-        if (hasSearch) {
+        if (hasSearch || hasClientSideOnlyFilters || dateFrom || dateTo) {
           const paginated = await api.getOrdersPaginatedForTable(
             1,
-            100,
+            200,
             undefined, // status
             activeSearchTerm || undefined, // cliente / ID
-            undefined, // data_inicio
-            undefined, // data_fim
-            undefined, // tipo_producao
-            false // is_pronto = false
+            dateFrom || undefined,
+            dateTo || undefined,
+            selectedTipoProducao || undefined,
+            false, // is_pronto = false
+            undefined,
+            {
+              ...serverExtraFilters,
+              ...(productionStatusFilter === 'delayed' ? { overdue: true } : {}),
+            }
           );
           all = paginated.orders;
         } else {
@@ -648,11 +705,15 @@ export default function OrderList() {
         if (hasClientSideOnlyFilters) {
           const paginatedData = await api.getOrdersPaginatedForTable(
             1,
-            100,
+            200,
             undefined, // status
             activeSearchTerm || undefined, // cliente
             dateFrom || undefined, // data_inicio
-            dateTo || undefined // data_fim
+            dateTo || undefined, // data_fim
+            selectedTipoProducao || undefined,
+            undefined,
+            undefined,
+            serverExtraFilters
           );
           setOrders(paginatedData.orders);
           setTotalPages(Math.ceil(paginatedData.orders.length / currentPageSize) || 1);
@@ -674,13 +735,15 @@ export default function OrderList() {
         if (hasClientSideOnlyFilters) {
           const paginatedData = await api.getOrdersPaginatedForTable(
             1,
-            100,
+            200,
             undefined, // status
             activeSearchTerm || undefined, // cliente
             dateFrom || undefined, // data_inicio
             dateTo || undefined, // data_fim
-            undefined, // tipo_producao
-            true // is_pronto = true
+            selectedTipoProducao || undefined,
+            true, // is_pronto = true
+            undefined,
+            serverExtraFilters
           );
           setOrders(paginatedData.orders);
           setTotalPages(Math.ceil(paginatedData.orders.length / currentPageSize) || 1);
@@ -754,7 +817,7 @@ export default function OrderList() {
     rowsPerPage,
     productionStatusFilter,
     activeSearchTerm, // Usar activeSearchTerm (busca só após clicar no botão)
-    selectedStatuses.length,
+    selectedStatuses,
     selectedVendedor,
     selectedDesigner,
     selectedCidade,

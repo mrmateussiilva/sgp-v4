@@ -341,14 +341,27 @@ export interface DashboardSummary {
   pendentes: number;
   em_producao: number;
   concluidos: number;
+  prontos?: number;
+  pendentes_nao_prontos?: number;
+  rascunhos?: number;
   atrasados: number;
   urgentes: number;
   hoje: number;
+  aguardando_envio?: number;
   efficiency_rate: number;
   avg_production_time: number;
   avg_delay_time: number;
   concluidos_hoje?: number; // Adicionado para suporte ao Dashboard V2
   production_efficiency: Record<string, number>;
+  stage_counts?: Record<string, number>;
+  tab_counts?: {
+    all: number;
+    pending: number;
+    delayed: number;
+    ready: number;
+    drafts: number;
+  };
+  cidades?: string[];
   shipping_methods: Array<{ name: string; count: number; percentage: number }>;
   status_counts: Record<string, number>;
 }

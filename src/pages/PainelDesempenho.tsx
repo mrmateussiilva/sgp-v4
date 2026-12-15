@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Loader2, Calendar, Search, TrendingUp, Filter, Lightbulb } from 'lucide-react';
 import { api } from '@/services/api';
 import { useToast } from '@/hooks/use-toast';
@@ -59,11 +59,11 @@ export default function PainelDesempenho() {
 
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [rawData, setRawData] = useState<OrderWithItems[]>([]);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [insights, setInsights] = useState<string[]>([]);
   const [productionMix, setProductionMix] = useState<ProductionTypeData[]>([]);
   const [isSearched, setIsSearched] = useState<boolean>(false);
+  const requestSeqRef = useRef<number>(0);
 
   // Persistir filtros
   useEffect(() => {
@@ -71,6 +71,55 @@ export default function PainelDesempenho() {
     localStorage.setItem('dashboard_endDate', endDate);
     localStorage.setItem('dashboard_dateMode', dateMode);
   }, [startDate, endDate, dateMode]);
+
+  // Processa os dados brutos de acordo com os filtros
+  const processData = useCallback(
+    (
+      allOrders: OrderWithItems[],
+      sDate = startDate,
+      eDate = endDate,
+      dMode = dateMode
+    ) => {
+      const filteredOrders = filterOrdersByPeriod(allOrders, sDate, eDate, dMode);
+      const calculatedStats = calculateStats(filteredOrders);
+
+      const filteredRaw = filterRawOrdersByPeriod(allOrders, sDate, eDate, dMode);
+      const calculatedMix = calculateProductionTypeMix(filteredRaw);
+
+      const generatedInsights = generateInsights(calculatedStats, calculatedMix);
+
+      setStats(calculatedStats);
+      setInsights(generatedInsights);
+      setProductionMix(calculatedMix);
+    },
+    [startDate, endDate, dateMode]
+  );
+
+  const fetchOrdersForPeriod = useCallback(
+    async (sDate: string, eDate: string, dMode: DateMode) => {
+      const seq = ++requestSeqRef.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const response = await api.getOrders({
+          data_inicio: sDate,
+          data_fim: eDate,
+          date_mode: dMode,
+        });
+        if (seq !== requestSeqRef.current) return;
+        processData(response, sDate, eDate, dMode);
+        setIsSearched(true);
+      } catch (err) {
+        if (seq !== requestSeqRef.current) return;
+        setError('Não foi possível carregar os pedidos da API. Por favor, tente novamente.');
+      } finally {
+        if (seq === requestSeqRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [processData]
+  );
 
   const handleSearch = async () => {
     if (!startDate || !endDate) {
@@ -91,19 +140,7 @@ export default function PainelDesempenho() {
       return;
     }
 
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await api.getOrders();
-      setRawData(response);
-      processData(response);
-      setIsSearched(true);
-    } catch (err) {
-
-      setError('Não foi possível carregar os pedidos da API. Por favor, tente novamente.');
-    } finally {
-      setLoading(false);
-    }
+    await fetchOrdersForPeriod(startDate, endDate, dateMode);
   };
 
   // Formata data local para YYYY-MM-DD
@@ -112,26 +149,6 @@ export default function PainelDesempenho() {
     const month = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
     return `${year}-${month}-${day}`;
-  };
-
-  // Processa os dados brutos de acordo com os filtros
-  const processData = (
-    allOrders: OrderWithItems[],
-    sDate = startDate,
-    eDate = endDate,
-    dMode = dateMode
-  ) => {
-    const filteredOrders = filterOrdersByPeriod(allOrders, sDate, eDate, dMode);
-    const calculatedStats = calculateStats(filteredOrders);
-
-    const filteredRaw = filterRawOrdersByPeriod(allOrders, sDate, eDate, dMode);
-    const calculatedMix = calculateProductionTypeMix(filteredRaw);
-
-    const generatedInsights = generateInsights(calculatedStats, calculatedMix);
-
-    setStats(calculatedStats);
-    setInsights(generatedInsights);
-    setProductionMix(calculatedMix);
   };
 
   // Atalhos rápidos de período
@@ -178,18 +195,20 @@ export default function PainelDesempenho() {
     setStartDate(newStart);
     setEndDate(newEnd);
 
-    // Se já houver dados carregados em memória, recalcula na hora sem requisição
-    if (rawData.length > 0 && isSearched) {
-      processData(rawData, newStart, newEnd, dateMode);
+    if (isSearched) {
+      void fetchOrdersForPeriod(newStart, newEnd, dateMode);
     }
   };
 
-  // Recalcular se o modo de data mudar sem precisar de nova busca completa (se já temos dados)
+  // Recarregar da API quando o modo de data mudar após uma busca ativa
+  const prevDateModeRef = useRef<DateMode>(dateMode);
   useEffect(() => {
-    if (rawData.length > 0 && isSearched) {
-      processData(rawData);
+    if (prevDateModeRef.current === dateMode) return;
+    prevDateModeRef.current = dateMode;
+    if (isSearched && startDate && endDate && startDate <= endDate) {
+      void fetchOrdersForPeriod(startDate, endDate, dateMode);
     }
-  }, [dateMode]);
+  }, [dateMode, isSearched, startDate, endDate, fetchOrdersForPeriod]);
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('pt-BR', {
