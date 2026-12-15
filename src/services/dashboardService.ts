@@ -44,6 +44,42 @@ export interface ProductionTypeData {
     nPedidos: number;        // Quantidade de pedidos distintos com este tipo
 }
 
+const BRT_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+});
+
+/**
+ * Converte um timestamp ISO (UTC naive do SQLite ou com offset/Z) para a data YYYY-MM-DD em America/Sao_Paulo,
+ * mantendo alinhamento com o filtro date_mode='criacao'|'atualizacao' do backend.
+ */
+function formatTimestampToBrtIsoDate(dateStr: string): string | null {
+    const trimmed = dateStr.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        return trimmed;
+    }
+
+    const normalizedIso = trimmed.replace(' ', 'T');
+    const hasTimezone = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(normalizedIso);
+    const parsed = new Date(hasTimezone ? normalizedIso : `${normalizedIso}Z`);
+    if (Number.isNaN(parsed.getTime())) {
+        const fallback = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+        return fallback ? fallback[1] : null;
+    }
+
+    const parts = BRT_DATE_FORMATTER.formatToParts(parsed);
+    const year = parts.find((p) => p.type === 'year')?.value;
+    const month = parts.find((p) => p.type === 'month')?.value;
+    const day = parts.find((p) => p.type === 'day')?.value;
+    if (year && month && day) {
+        return `${year}-${month}-${day}`;
+    }
+    const fallback = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+    return fallback ? fallback[1] : null;
+}
+
 /**
  * Retorna a data normalizada (YYYY-MM-DD) do pedido conforme o DateMode
  */
@@ -67,7 +103,11 @@ export const getOrderDate = (order: OrderWithItems, mode: DateMode): string | nu
 
     if (!dateStr) return null;
 
-    // Extrair apenas YYYY-MM-DD
+    if (mode === 'criacao' || mode === 'atualizacao') {
+        return formatTimestampToBrtIsoDate(dateStr);
+    }
+
+    // Datas de calendário (entrada/entrega) já vêm no dia local YYYY-MM-DD
     const dateMatch = dateStr.match(/^(\d{4}-\d{2}-\d{2})/);
     return dateMatch ? dateMatch[1] : null;
 };

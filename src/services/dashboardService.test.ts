@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     calculateProductionTypeMix,
+    filterOrdersByPeriod,
     filterRawOrdersByPeriod,
     normalizeProductionType,
     getItemQuantity,
@@ -239,6 +240,64 @@ describe('dashboardService - Mix de Produção', () => {
             const alerta = insights.find(i => i.includes('Alerta de concentração'));
             expect(alerta).toBeDefined();
             expect(alerta).toContain('Mais de 70% das vendas');
+        });
+    });
+
+    describe('getOrderDate — alinhamento com fuso America/Sao_Paulo (BRT)', () => {
+        const makeOrder = (overrides: Partial<OrderWithItems>): OrderWithItems => ({
+            id: 1,
+            customer_name: 'Cliente',
+            address: '',
+            total_value: 100,
+            status: OrderStatus.Pendente,
+            items: [],
+            ...overrides,
+        });
+
+        it('converte timestamp UTC naive após 21:00 BRT para o dia local BRT em criacao/atualizacao', () => {
+            // 2026-12-15T01:30:00 UTC == 2026-12-14 22:30 BRT
+            const order = makeOrder({
+                created_at: '2026-12-15T01:30:00',
+                updated_at: '2026-12-15T02:59:59Z',
+            });
+
+            expect(getOrderDate(order, 'criacao')).toBe('2026-12-14');
+            expect(getOrderDate(order, 'atualizacao')).toBe('2026-12-14');
+        });
+
+        it('converte 03:00:00Z exatamente para a meia-noite do dia seguinte em BRT', () => {
+            const order = makeOrder({
+                created_at: '2026-12-15T03:00:00Z',
+                updated_at: '2026-12-14T22:30:00-03:00',
+            });
+
+            expect(getOrderDate(order, 'criacao')).toBe('2026-12-15');
+            expect(getOrderDate(order, 'atualizacao')).toBe('2026-12-14');
+        });
+
+        it('mantém datas de calendário YYYY-MM-DD inalteradas para entrada e entrega', () => {
+            const order = makeOrder({
+                data_entrada: '2026-12-14',
+                data_entrega: '2026-12-20',
+            });
+
+            expect(getOrderDate(order, 'entrada')).toBe('2026-12-14');
+            expect(getOrderDate(order, 'entrega')).toBe('2026-12-20');
+        });
+
+        it('filterOrdersByPeriod inclui pedido criado às 22:30 BRT (01:30Z do dia seguinte) no dia correto', () => {
+            const lateNightOrder = makeOrder({
+                id: 77,
+                created_at: '2026-12-15T01:30:00',
+                valor_total: 420,
+            });
+
+            const inDec14 = filterOrdersByPeriod([lateNightOrder], '2026-12-14', '2026-12-14', 'criacao');
+            const inDec15 = filterOrdersByPeriod([lateNightOrder], '2026-12-15', '2026-12-15', 'criacao');
+
+            expect(inDec14).toHaveLength(1);
+            expect(inDec14[0].data).toBe('2026-12-14');
+            expect(inDec15).toHaveLength(0);
         });
     });
 });
