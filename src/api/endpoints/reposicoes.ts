@@ -37,6 +37,20 @@ export interface ReposicaoResponse {
   zero_values: boolean;
 }
 
+export interface ReposicaoPainelItem extends ReposicaoResponse {
+  pedido_numero?: string | null;
+  pedido_cliente?: string | null;
+  replacement_numero?: string | null;
+  atrasada: boolean;
+}
+
+export interface ReposicaoPainelResponse {
+  counts: Record<string, number>;
+  items: ReposicaoPainelItem[];
+}
+
+export type ReposicaoStatus = 'Pendente' | 'Em Processamento' | 'Concluída' | 'Cancelada';
+
 const requireSessionToken = (): string => {
   const token = useAuthStore.getState().sessionToken;
   if (!token) {
@@ -63,6 +77,18 @@ export const reposicoesApi = {
     requireSessionToken();
     const response = await apiClient.get<ReposicaoResponse[]>('/reposicoes/', { params });
     return response.data ?? [];
+  },
+
+  getPainel: async (params?: { status?: string; limit?: number }): Promise<ReposicaoPainelResponse> => {
+    requireSessionToken();
+    const response = await apiClient.get<ReposicaoPainelResponse>('/reposicoes/painel', { params });
+    return response.data;
+  },
+
+  updateStatus: async (reposicaoId: number, status: ReposicaoStatus): Promise<ReposicaoResponse> => {
+    requireSessionToken();
+    const response = await apiClient.patch<ReposicaoResponse>(`/reposicoes/${reposicaoId}`, { status });
+    return response.data;
   },
 
   getReposicao: async (reposicaoId: number): Promise<ReposicaoResponse> => {

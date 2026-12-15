@@ -1,16 +1,39 @@
-import { Package, Palette, Users, Truck, CreditCard, Settings, FileText, Monitor, Zap, Database } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Package, Palette, Users, Truck, CreditCard, Settings, FileText, Monitor, Zap, Database, Repeat } from 'lucide-react';
+import { reposicoesApi } from '@/api/endpoints/reposicoes';
 import { AdminStatusBanner } from '@/components/admin/AdminStatusBanner';
 import { AdminModuleSection } from '@/components/admin/AdminModuleSection';
 import { AdminModule } from '@/components/admin/AdminModuleCard';
 
 export default function Admin() {
+  const [reposicoes, setReposicoes] = useState<{ abertas: number; atrasadas: number } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    reposicoesApi
+      .getPainel({ limit: 1 })
+      .then((res) => {
+        if (active) setReposicoes({ abertas: res.counts.abertas ?? 0, atrasadas: res.counts.atrasadas ?? 0 });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const reposicoesStats = !reposicoes
+    ? 'Acompanhar'
+    : reposicoes.atrasadas > 0
+      ? `${reposicoes.abertas} abertas (${reposicoes.atrasadas} atrasadas)`
+      : `${reposicoes.abertas} abertas`;
+
   const productionModules: AdminModule[] = [
     {
       title: 'Materiais',
       icon: Package,
       path: '/dashboard/admin/materiais',
       color: 'text-blue-600',
-      stats: '12 ativos',
+      stats: 'Gerenciar',
       status: 'ok',
     },
     {
@@ -18,7 +41,7 @@ export default function Admin() {
       icon: Package,
       path: '/dashboard/admin/tipos-producao',
       color: 'text-amber-600',
-      stats: '8 ativos',
+      stats: 'Gerenciar',
       status: 'ok',
     },
     {
@@ -29,6 +52,14 @@ export default function Admin() {
       stats: 'Gerenciar',
       status: 'ok',
     },
+    {
+      title: 'Reposições',
+      icon: Repeat,
+      path: '/dashboard/admin/reposicoes',
+      color: 'text-rose-600',
+      stats: reposicoesStats,
+      status: reposicoes && reposicoes.atrasadas > 0 ? 'attention' : 'ok',
+    },
   ];
 
   const peopleModules: AdminModule[] = [
@@ -37,7 +68,7 @@ export default function Admin() {
       icon: Palette,
       path: '/dashboard/admin/designers',
       color: 'text-purple-600',
-      stats: '5 ativos',
+      stats: 'Gerenciar',
       status: 'ok',
     },
     {
@@ -45,7 +76,7 @@ export default function Admin() {
       icon: Users,
       path: '/dashboard/admin/vendedores',
       color: 'text-green-600',
-      stats: '8 ativos',
+      stats: 'Gerenciar',
       status: 'ok',
     },
     {
@@ -53,7 +84,7 @@ export default function Admin() {
       icon: Settings,
       path: '/dashboard/admin/usuarios',
       color: 'text-slate-600',
-      stats: '15 ativos',
+      stats: 'Gerenciar',
       status: 'ok',
     },
   ];
@@ -64,7 +95,7 @@ export default function Admin() {
       icon: Truck,
       path: '/dashboard/admin/formas-envio',
       color: 'text-orange-600',
-      stats: '3 ativos',
+      stats: 'Gerenciar',
       status: 'attention',
     },
     {
@@ -72,7 +103,7 @@ export default function Admin() {
       icon: CreditCard,
       path: '/dashboard/admin/formas-pagamento',
       color: 'text-emerald-600',
-      stats: '5 ativos',
+      stats: 'Gerenciar',
       status: 'ok',
     },
   ];
