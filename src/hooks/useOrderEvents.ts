@@ -212,10 +212,19 @@ interface UseOrderAutoSyncProps {
   loadOrders?: (forceRefresh?: boolean) => Promise<void>;
 }
 
+const RECONNECT_OVERLAP_BUFFER_MS = 5_000;
+const INCREMENTAL_SYNC_LIMIT = 200;
+
 export const useOrderAutoSync = ({ orders, setOrders, removeOrder, updateOrder, loadOrders }: UseOrderAutoSyncProps) => {
   // Usar ref para sempre ter acesso ao estado mais recente (evita closure stale)
   const ordersRef = useRef(orders);
   ordersRef.current = orders;
+
+  const setOrdersRef = useRef(setOrders);
+  setOrdersRef.current = setOrders;
+
+  const updateOrderRef = useRef(updateOrder);
+  updateOrderRef.current = updateOrder;
 
   // Usar ref para loadOrders para evitar recriação de callbacks quando loadOrders muda
   // Isso previne múltiplas assinaturas WebSocket
@@ -226,11 +235,14 @@ export const useOrderAutoSync = ({ orders, setOrders, removeOrder, updateOrder, 
 
   // ========================================
   // FALLBACK: POLLING quando WS está bloqueado por "Outra sessão ativa"
-  // (servidor fecha conexões antigas quando o mesmo usuário abre outra)
+  // + RECONCILIAÇÃO INCREMENTAL (updated_since) ao reconectar
   // ========================================
   const pollingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const isPollingRef = useRef(false);
   const currentIntervalRef = useRef<number | null>(null);
+  const wasConnectedOnceRef = useRef(false);
+  const disconnectedAtMsRef = useRef<number | null>(null);
+  const isReconcilingRef = useRef(false);
 
   useEffect(() => {
     const stopPolling = () => {
@@ -270,8 +282,79 @@ export const useOrderAutoSync = ({ orders, setOrders, removeOrder, updateOrder, 
       }, intervalMs);
     };
 
+    const reconcileAfterReconnect = async (disconnectedAtMs: number) => {
+      if (isReconcilingRef.current) return;
+      isReconcilingRef.current = true;
+
+      const updatedSince = new Date(Math.max(0, disconnectedAtMs - RECONNECT_OVERLAP_BUFFER_MS)).toISOString();
+      try {
+        if (typeof api.getOrdersUpdatedSince !== 'function') {
+          await loadOrdersRef.current?.(true);
+          return;
+        }
+
+        const changedOrders = await api.getOrdersUpdatedSince(updatedSince, INCREMENTAL_SYNC_LIMIT);
+        if (changedOrders.length === 0) {
+          return;
+        }
+
+        if (changedOrders.length >= INCREMENTAL_SYNC_LIMIT) {
+          await loadOrdersRef.current?.(true);
+          return;
+        }
+
+        for (const changed of changedOrders) {
+          updateOrderRef.current(changed);
+        }
+
+        const currentById = new Map(ordersRef.current.map((o) => [o.id, o]));
+        let needsFullRefresh = false;
+        for (const changed of changedOrders) {
+          const existing = currentById.get(changed.id);
+          if (
+            !existing ||
+            existing.status !== changed.status ||
+            Boolean(existing.pronto) !== Boolean(changed.pronto)
+          ) {
+            needsFullRefresh = true;
+            break;
+          }
+        }
+
+        const changedMap = new Map(changedOrders.map((o) => [o.id, o]));
+        setOrdersRef.current((currentOrders) => {
+          let touched = false;
+          const next = currentOrders.map((order) => {
+            const replacement = changedMap.get(order.id);
+            if (replacement) {
+              touched = true;
+              return replacement;
+            }
+            return order;
+          });
+          return touched ? next : currentOrders;
+        });
+
+        if (needsFullRefresh) {
+          await loadOrdersRef.current?.(true);
+        }
+      } catch (error) {
+        logger.warn('⚠️ [useOrderAutoSync] Falha na reconciliação incremental pós-reconexão, recarregando lista:', error);
+        try {
+          await loadOrdersRef.current?.(true);
+        } catch {
+          // Evita unhandled rejection em fallback
+        }
+      } finally {
+        isReconcilingRef.current = false;
+      }
+    };
+
     const unsubscribe = ordersSocket.onStatus((status) => {
       if (!status.isConnected) {
+        if (wasConnectedOnceRef.current && disconnectedAtMsRef.current === null) {
+          disconnectedAtMsRef.current = Date.now();
+        }
         // Habilitar polling de fallback sempre que estiver desconectado
         const blockedByOtherSession =
           typeof status.lastError === 'string' &&
@@ -280,6 +363,14 @@ export const useOrderAutoSync = ({ orders, setOrders, removeOrder, updateOrder, 
         startPolling(blockedByOtherSession ? 8000 : 12000);
       } else {
         stopPolling();
+        if (!wasConnectedOnceRef.current) {
+          wasConnectedOnceRef.current = true;
+          disconnectedAtMsRef.current = null;
+        } else if (disconnectedAtMsRef.current !== null) {
+          const sinceMs = disconnectedAtMsRef.current;
+          disconnectedAtMsRef.current = null;
+          void reconcileAfterReconnect(sinceMs);
+        }
       }
     });
 

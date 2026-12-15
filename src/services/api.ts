@@ -19,6 +19,7 @@ export const api = {
 
   // Orders
   getOrders: ordersApi.getOrders,
+  getOrdersUpdatedSince: ordersApi.getOrdersUpdatedSince,
   listReposicoes: reposicoesApi.listReposicoes,
   createReposicao: reposicoesApi.createReposicao,
   getBackups: backupsApi.getBackups,

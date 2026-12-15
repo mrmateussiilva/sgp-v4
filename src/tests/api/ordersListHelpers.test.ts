@@ -196,6 +196,8 @@ describe('ordersApi — helpers de listagem', () => {
   describe('filtros indexados e vínculo oficial de reposições', () => {
     beforeEach(() => {
       paginated.mockRestore();
+      vi.mocked(apiClient.get).mockReset();
+      vi.mocked(apiClient.post).mockReset();
       useAuthStore.setState({ sessionToken: 'test-token' });
     });
 
@@ -330,6 +332,39 @@ describe('ordersApi — helpers de listagem', () => {
 
       // Pedido já foi criado no backend -> não deve perder referência nem lançar erro
       expect(created.id).toBe(88);
+    });
+
+    it('getOrdersUpdatedSince envia updated_since sem extrapolar limit=1000 e ignora string vazia', async () => {
+      expect(await ordersApi.getOrdersUpdatedSince('   ')).toEqual([]);
+      expect(apiClient.get).not.toHaveBeenCalled();
+
+      vi.mocked(apiClient.get).mockResolvedValueOnce({
+        data: [
+          {
+            id: 501,
+            numero: '0501',
+            cliente: 'Cliente Delta',
+            data_entrada: '2026-12-15',
+            status: 'em_producao',
+            items: [],
+          },
+        ],
+      } as never);
+
+      const result = await ordersApi.getOrdersUpdatedSince('2026-12-15T22:00:00.000Z', 5000);
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe(501);
+      expect(apiClient.get).toHaveBeenCalledWith(
+        '/pedidos/',
+        expect.objectContaining({
+          params: {
+            skip: 0,
+            limit: 1000,
+            updated_since: '2026-12-15T22:00:00.000Z',
+          },
+          paramsSerializer: expect.any(Function),
+        })
+      );
     });
   });
 });

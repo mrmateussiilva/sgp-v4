@@ -387,6 +387,36 @@ export const ordersApi = {
         return allOrders;
     },
 
+    /**
+     * Busca incremental de pedidos alterados desde `updatedSince` (ISO 8601 UTC),
+     * usada na reconciliação pós-reconexão do WebSocket.
+     */
+    getOrdersUpdatedSince: async (
+        updatedSince: string,
+        limit: number = 200
+    ): Promise<OrderWithItems[]> => {
+        requireSessionToken();
+        const trimmed = updatedSince.trim();
+        if (!trimmed) {
+            return [];
+        }
+        const safeLimit = Math.min(Math.max(1, Math.trunc(limit)), FULL_FETCH_PAGE_SIZE);
+        const params: FetchOrdersParams = {
+            skip: 0,
+            limit: safeLimit,
+            updated_since: trimmed,
+        };
+        const response = await apiClient.get<unknown>('/pedidos/', {
+            params,
+            paramsSerializer: (p) => serializeOrdersParams(p as Record<string, unknown>),
+        });
+        const orders = extractOrdersArray(response.data).map(mapPedidoFromApi);
+        for (const order of orders) {
+            setCacheWithLimit(order.id, order);
+        }
+        return orders;
+    },
+
     getOrdersPaginated: async (
         page: number = 1,
         pageSize: number = DEFAULT_PAGE_SIZE,

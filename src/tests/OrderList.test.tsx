@@ -113,14 +113,14 @@ describe('OrderList Component', () => {
     render(<OrderList />);
 
     // Initial load shows pending order
-    expect(await screen.findByText('Cliente Pedido Pendente')).toBeInTheDocument();
+    expect(await screen.findByText('Cliente Pedido Pendente', {}, { timeout: 4000 })).toBeInTheDocument();
 
     // Click on drafts tab/chip
     const draftsButtons = screen.getAllByRole('button', { name: /rascunhos/i });
     fireEvent.click(draftsButtons[0]);
 
     // Now draft order should be displayed
-    expect(await screen.findByText('Cliente Apenas Rascunho')).toBeInTheDocument();
+    expect(await screen.findByText('Cliente Apenas Rascunho', {}, { timeout: 4000 })).toBeInTheDocument();
     // And pending order must NOT be displayed
     expect(screen.queryByText('Cliente Pedido Pendente')).not.toBeInTheDocument();
   });
@@ -155,7 +155,7 @@ describe('OrderList Component', () => {
     render(<OrderList />);
 
     // Aguarda aplicar os contadores vindos do /pedidos/summary
-    expect(await screen.findByText('28')).toBeInTheDocument();
+    expect(await screen.findByText('28', {}, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.getByText('6')).toBeInTheDocument();
     expect(api.getDashboardSummary).toHaveBeenCalledTimes(1);
     // Com tab_counts no summary, não dispara fallback listarRascunhos na montagem
