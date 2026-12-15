@@ -1,4 +1,4 @@
-import { Package, Palette, Users, Truck, CreditCard, Settings, FileText, Monitor, Zap } from 'lucide-react';
+import { Package, Palette, Users, Truck, CreditCard, Settings, FileText, Monitor, Zap, Database } from 'lucide-react';
 import { AdminStatusBanner } from '@/components/admin/AdminStatusBanner';
 import { AdminModuleSection } from '@/components/admin/AdminModuleSection';
 import { AdminModule } from '@/components/admin/AdminModuleCard';
@@ -92,6 +92,14 @@ export default function Admin() {
       path: '/dashboard/admin/template-relatorios',
       color: 'text-teal-600',
       stats: 'padrão',
+      status: 'ok',
+    },
+    {
+      title: 'Backups do Banco',
+      icon: Database,
+      path: '/dashboard/admin/backups',
+      color: 'text-emerald-600',
+      stats: 'Automático',
       status: 'ok',
     },
   ];

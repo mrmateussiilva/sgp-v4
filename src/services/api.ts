@@ -5,6 +5,8 @@ import { resourcesApi } from '../api/endpoints/resources';
 import { authApi } from '../api/endpoints/auth';
 import { maquinasApi } from '../api/endpoints/maquinas';
 import { printLogsApi } from '../api/endpoints/printLogs';
+import { backupsApi } from '../api/endpoints/backups';
+import { reposicoesApi } from '../api/endpoints/reposicoes';
 
 /**
  * @deprecated Legacy monolithic API service. Use individual modules from `src/api/` instead.
@@ -17,6 +19,10 @@ export const api = {
 
   // Orders
   getOrders: ordersApi.getOrders,
+  listReposicoes: reposicoesApi.listReposicoes,
+  createReposicao: reposicoesApi.createReposicao,
+  getBackups: backupsApi.getBackups,
+  createManualBackup: backupsApi.createManualBackup,
   getOrdersPaginated: ordersApi.getOrdersPaginated,
   getOrdersPaginatedForTable: ordersApi.getOrdersPaginated, // Alias for now, as implementation is identical in logic
   getPendingOrdersLight: ordersApi.getPendingOrdersLight,
