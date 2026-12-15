@@ -303,5 +303,33 @@ describe('ordersApi — helpers de listagem', () => {
         })
       );
     });
+
+    it('createReplacementOrder ainda retorna a nova ficha se o vínculo em /reposicoes/ falhar', async () => {
+      vi.mocked(apiClient.get).mockResolvedValueOnce({
+        data: {
+          id: 10,
+          numero: '0010',
+          cliente: 'Cliente Y',
+          cidade_cliente: 'SP',
+          data_entrada: '2026-12-01',
+          valor_frete: '0.00',
+          status: 'pendente',
+          items: [],
+        },
+      } as never);
+      vi.mocked(apiClient.post)
+        .mockResolvedValueOnce({
+          data: { id: 88, numero: '0088', cliente: 'Cliente Y', status: 'pendente', items: [] },
+        } as never)
+        .mockRejectedValueOnce(new Error('500 reposicoes indisponivel'));
+
+      const created = await ordersApi.createReplacementOrder(10, {
+        zeroValues: false,
+        motivo: 'Defeito no material',
+      });
+
+      // Pedido já foi criado no backend -> não deve perder referência nem lançar erro
+      expect(created.id).toBe(88);
+    });
   });
 });

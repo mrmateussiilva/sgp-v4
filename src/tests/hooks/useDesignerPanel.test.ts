@@ -186,4 +186,59 @@ describe('useDesignerPanel Hook', () => {
     });
   });
 
+  it('preserva estado otimista durante PATCH em voo mesmo se polling retornar dado antigo, e sincroniza selectedItem', async () => {
+    let resolvePatch!: (value: boolean) => void;
+    vi.spyOn(designersApi, 'patchStatusArte').mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        resolvePatch = resolve;
+      })
+    );
+
+    const { result } = renderHook(() => useDesignerPanel());
+
+    await waitFor(() => {
+      expect(result.current.items).toHaveLength(2);
+    });
+
+    const item = result.current.items[0]; // item 101: aguardando
+    act(() => {
+      result.current.setSelectedItem(item);
+    });
+
+    // Inicia toggle otimista (ainda em voo)
+    let togglePromise!: Promise<void>;
+    act(() => {
+      togglePromise = result.current.toggleStatusArte(item);
+    });
+    expect(result.current.items[0].status_arte).toBe('liberado');
+
+    // Polling retorna estado antigo 'aguardando' enquanto PATCH ainda está em voo
+    const staleFromServer = result.current.items.map((i) =>
+      i.item_id === item.item_id ? { ...i, status_arte: 'aguardando' as const } : i
+    );
+    vi.spyOn(designersApi, 'getItensPorDesigner').mockResolvedValueOnce(staleFromServer);
+
+    await act(async () => {
+      await result.current.refreshItems('Designer 1', false);
+    });
+
+    // Ainda em voo -> não deve piscar de volta para aguardando
+    expect(result.current.items[0].status_arte).toBe('liberado');
+    expect(result.current.selectedItem?.status_arte).toBe('liberado');
+
+    // Conclui PATCH
+    await act(async () => {
+      resolvePatch(true);
+      await togglePromise;
+    });
+
+    // Após concluir, próximo refresh com reset do servidor DEVE atualizar lista e selectedItem
+    vi.spyOn(designersApi, 'getItensPorDesigner').mockResolvedValueOnce(staleFromServer);
+    await act(async () => {
+      await result.current.refreshItems('Designer 1', false);
+    });
+    expect(result.current.items[0].status_arte).toBe('aguardando');
+    expect(result.current.selectedItem?.status_arte).toBe('aguardando');
+  });
+
 });

@@ -13,11 +13,15 @@ vi.mock('@/lib/realtimeOrders', () => ({
   },
 }));
 
-vi.mock('@/services/actionEngine', () => ({
-  scheduleOrderEvent: vi.fn(),
-  cancelScheduledStageEvent: vi.fn(),
-  cancelAllScheduledOrderEvents: vi.fn(),
-}));
+vi.mock('@/services/actionEngine', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/actionEngine')>();
+  return {
+    ...actual,
+    scheduleOrderEvent: vi.fn(),
+    cancelScheduledStageEvent: vi.fn(),
+    cancelAllScheduledOrderEvents: vi.fn(),
+  };
+});
 
 vi.mock('@/api/endpoints/orders', () => ({
   ordersApi: {
@@ -36,6 +40,8 @@ vi.mock('@/store/actionStore', () => ({
 import { actionRealtimeService } from '@/services/actionRealtimeService';
 import { ordersApi } from '@/api/endpoints/orders';
 import {
+  evaluateCondition,
+  interpolateTemplate,
   scheduleOrderEvent,
   cancelScheduledStageEvent,
   cancelAllScheduledOrderEvents,
@@ -151,6 +157,89 @@ describe('actionRealtimeService — suporte a order_slim no WebSocket', () => {
 
     expect(ordersApi.getOrderByIdFresh).not.toHaveBeenCalled();
     expect(cancelAllScheduledOrderEvents).toHaveBeenCalledWith(99);
+  });
+
+  it('usa fallback do payload parcial se getOrderByIdFresh falhar em evento order_slim', async () => {
+    vi.mocked(ordersApi.getOrderByIdFresh).mockRejectedValueOnce(new Error('timeout'));
+
+    actionRealtimeService.start();
+    emitWs({
+      type: 'order_updated',
+      order_id: 99,
+      order_slim: true,
+      order: {
+        id: 99,
+        numero: '0099',
+        cliente: 'Cliente Parcial',
+        status: 'pendente',
+        items_count: 2,
+      },
+    });
+    await flushPromises();
+
+    expect(ordersApi.getOrderByIdFresh).toHaveBeenCalledWith(99);
+    expect(scheduleOrderEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        trigger: 'order_updated',
+        order: expect.objectContaining({ id: 99, cliente: 'Cliente Parcial' }),
+      })
+    );
+  });
+
+  it('pedido hidratado de order_slim satisfaz regras reais de tecido/tipo_producao e template {tecidos}', async () => {
+    vi.mocked(ordersApi.getOrderByIdFresh).mockResolvedValueOnce(fullOrder);
+
+    actionRealtimeService.start();
+    emitWs({
+      type: 'order_created',
+      order_id: 99,
+      order_slim: true,
+      order: { id: 99, numero: '0099', cliente: 'Cliente Teste', items_count: 1 },
+    });
+    await flushPromises();
+
+    const scheduledArg = vi.mocked(scheduleOrderEvent).mock.calls[0][0];
+    expect(
+      evaluateCondition({ field: 'tecido', operator: 'contains', value: 'tactel' }, scheduledArg.order)
+    ).toBe(true);
+    expect(
+      evaluateCondition(
+        { field: 'tipo_producao', operator: 'equals', value: 'painel' },
+        scheduledArg.order
+      )
+    ).toBe(true);
+    expect(interpolateTemplate('Tecidos: {tecidos}', scheduledArg.order)).toBe('Tecidos: Tactel');
+  });
+
+  it('cancela unchecked_stages imediatamente mesmo antes de getOrderByIdFresh resolver', async () => {
+    let resolveFetch!: (order: OrderWithItems) => void;
+    vi.mocked(ordersApi.getOrderByIdFresh).mockReturnValueOnce(
+      new Promise<OrderWithItems>((resolve) => {
+        resolveFetch = resolve;
+      })
+    );
+
+    actionRealtimeService.start();
+    emitWs({
+      type: 'order_status_updated',
+      order_id: 99,
+      order_slim: true,
+      unchecked_stages: ['financeiro'],
+      changed_stages: ['conferencia'],
+      order: { id: 99, numero: '0099', cliente: 'Cliente Teste' },
+    });
+
+    // Antes da resolução HTTP, o cancelamento já aconteceu
+    expect(cancelScheduledStageEvent).toHaveBeenCalledWith(99, 'financeiro');
+    expect(scheduleOrderEvent).not.toHaveBeenCalled();
+
+    resolveFetch(fullOrder);
+    await flushPromises();
+    expect(scheduleOrderEvent).toHaveBeenCalledWith({
+      trigger: 'stage_changed',
+      order: fullOrder,
+      changedStages: ['conferencia'],
+    });
   });
 });
 

@@ -124,5 +124,67 @@ describe('OrderList Component', () => {
     // And pending order must NOT be displayed
     expect(screen.queryByText('Cliente Pedido Pendente')).not.toBeInTheDocument();
   });
+
+  it('usa tab_counts e cidades do /pedidos/summary sem chamar listarRascunhos no mount', async () => {
+    vi.clearAllMocks();
+    vi.mocked(api.getDashboardSummary).mockResolvedValueOnce({
+      total: 45,
+      pendentes: 12,
+      em_producao: 5,
+      concluidos: 28,
+      atrasados: 4,
+      urgentes: 2,
+      hoje: 3,
+      efficiency_rate: 90,
+      avg_production_time: 10,
+      avg_delay_time: 1,
+      production_efficiency: {},
+      shipping_methods: [],
+      status_counts: {},
+      tab_counts: {
+        all: 45,
+        pending: 17,
+        delayed: 4,
+        ready: 28,
+        drafts: 6,
+      },
+      cidades: ['Campinas', 'São Paulo'],
+    });
+    vi.mocked(api.getPendingOrdersLight).mockResolvedValueOnce([]);
+
+    render(<OrderList />);
+
+    // Aguarda aplicar os contadores vindos do /pedidos/summary
+    expect(await screen.findByText('28')).toBeInTheDocument();
+    expect(screen.getByText('6')).toBeInTheDocument();
+    expect(api.getDashboardSummary).toHaveBeenCalledTimes(1);
+    // Com tab_counts no summary, não dispara fallback listarRascunhos na montagem
+    expect(api.listarRascunhos).not.toHaveBeenCalled();
+  });
+
+  it('cai graciosamente para fallback legado se /pedidos/summary falhar', async () => {
+    vi.clearAllMocks();
+    vi.mocked(api.getDashboardSummary).mockRejectedValueOnce(new Error('503'));
+    vi.mocked(api.listarRascunhos).mockResolvedValueOnce([
+      {
+        id: 301,
+        numero: 301,
+        cliente: 'Rascunho Fallback',
+        customer_name: 'Rascunho Fallback',
+        total_value: 50,
+        valor_total: 50,
+        status: 'pendente',
+        pronto: false,
+        rascunho: true,
+        items: [],
+      },
+    ] as any);
+    vi.mocked(api.getPendingOrdersLight).mockResolvedValue([]);
+
+    render(<OrderList />);
+
+    expect(await screen.findByRole('heading', { name: 'Pedidos' })).toBeInTheDocument();
+    expect(api.listarRascunhos).toHaveBeenCalled();
+  });
 });
 

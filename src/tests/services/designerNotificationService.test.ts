@@ -21,6 +21,7 @@ vi.mock('@/api/client', () => ({
   getApiUrl: vi.fn(() => 'http://localhost:8000'),
 }));
 
+import { getApiUrl } from '@/api/client';
 import { designerNotificationService } from '@/services/designerNotificationService';
 import { useAuthStore } from '@/store/authStore';
 import { useDesignerNotificationStore } from '@/store/designerNotificationStore';
@@ -149,6 +150,109 @@ describe('designerNotificationService — compatibilidade com broadcast enxuto',
       body: 'Pedido #11',
       tag: 'designer-notif-notif-new',
     });
+  });
+
+  it('mantém compatibilidade com payload legado e marca leitura via PATCH /api/notificacoes', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+
+    designerNotificationService.start();
+    emitWs({
+      type: 'designer_art_ready',
+      notification_id: 'legacy-1',
+      user_id: 7,
+      order_id: 99,
+      title: 'Arte pronta',
+      message: 'Pedido #99',
+      created_at: '2026-12-14T22:10:00Z',
+    });
+    await flushPromises();
+
+    expect(useDesignerNotificationStore.getState().notifications).toHaveLength(1);
+    expect(sendNativeNotification).toHaveBeenCalledTimes(1);
+
+    await designerNotificationService.markAsRead('legacy-1');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8000/api/notificacoes/legacy-1/read',
+      { method: 'PATCH', headers: { Authorization: 'Bearer jwt-token' } }
+    );
+
+    await designerNotificationService.markAllAsRead();
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8000/api/notificacoes/read-all',
+      { method: 'PATCH', headers: { Authorization: 'Bearer jwt-token' } }
+    );
+  });
+
+  it('serializa rajada de eventos designer_art_ready sem duplicar notificações e preserva action-* locais', async () => {
+    useDesignerNotificationStore.setState({
+      notifications: [
+        {
+          type: 'designer_art_ready',
+          notification_id: 'action-local-1',
+          user_id: 7,
+          order_id: 1,
+          title: 'Ação local',
+          message: 'Regra local',
+          created_at: '2026-12-14T20:00:00Z',
+          read: false,
+        },
+      ],
+      unreadCount: 1,
+    });
+
+    let resolveFirst!: (val: unknown) => void;
+    const firstFetch = new Promise((resolve) => {
+      resolveFirst = resolve;
+    });
+    const payload = [
+      {
+        id: 50,
+        notification_id: 'burst-1',
+        user_id: 7,
+        order_id: 50,
+        art_id: 0,
+        tipo: 'designer_art_ready',
+        titulo: 'Arte liberada',
+        mensagem: 'Pedido #50',
+        visualizada: false,
+        created_at: '2026-12-14T22:20:00Z',
+        read_at: null,
+      },
+    ];
+
+    fetchMock
+      .mockReturnValueOnce(firstFetch)
+      .mockResolvedValueOnce({ ok: true, json: async () => payload });
+
+    designerNotificationService.start();
+    // Rajada de 3 eventos simultâneos
+    emitWs({ type: 'designer_art_ready' });
+    emitWs({ type: 'designer_art_ready' });
+    emitWs({ type: 'designer_art_ready' });
+
+    resolveFirst({ ok: true, json: async () => payload });
+    await flushPromises();
+    await flushPromises();
+
+    // Deve disparar notificação nativa apenas UMA vez e preservar item local 'action-local-1'
+    expect(sendNativeNotification).toHaveBeenCalledTimes(1);
+    const storedIds = useDesignerNotificationStore
+      .getState()
+      .notifications.map((n) => n.notification_id);
+    expect(storedIds).toContain('action-local-1');
+    expect(storedIds).toContain('burst-1');
+  });
+
+  it('evita duplicar /api/api quando getApiUrl já termina com /api e trata erro 500 sem lançar exceção', async () => {
+    vi.mocked(getApiUrl).mockReturnValueOnce('http://localhost:8000/api/');
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
+
+    const count = await designerNotificationService.fetchUnreadFromBackend({ notifyNew: true });
+    expect(count).toBe(0);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8000/api/notificacoes/designer?include_read=false&limit=50',
+      { headers: { Authorization: 'Bearer jwt-token' } }
+    );
   });
 });
 
