@@ -83,6 +83,7 @@ export default function GestaoBackups() {
   const [isCreating, setIsCreating] = useState(false);
   const [verifyingFile, setVerifyingFile] = useState<string | null>(null);
   const [downloadingFile, setDownloadingFile] = useState<string | null>(null);
+  const [isRehearsing, setIsRehearsing] = useState(false);
   const [verifiedFiles, setVerifiedFiles] = useState<Record<string, boolean>>({});
 
   const loadBackups = useCallback(async () => {
@@ -148,6 +149,33 @@ export default function GestaoBackups() {
     }
   };
 
+  const handleRehearsal = async () => {
+    setIsRehearsing(true);
+    try {
+      const report = await backupsApi.rehearseRestore();
+      const total = Object.values(report.tables).reduce((acc, n) => acc + n, 0);
+      toast({
+        title: 'Teste de restauração aprovado',
+        description: `${report.backup_file}: ${Object.keys(report.tables).length} tabelas, ${total} registros (banco real não foi alterado).`,
+      });
+      await loadBackups();
+    } catch (error: unknown) {
+      const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+      const message =
+        typeof detail === 'string'
+          ? detail
+          : (detail as { report?: { error?: string } } | undefined)?.report?.error;
+      toast({
+        title: 'Teste de restauração FALHOU',
+        description: message || 'Não foi possível restaurar o backup em ambiente de teste.',
+        variant: 'destructive',
+      });
+      await loadBackups();
+    } finally {
+      setIsRehearsing(false);
+    }
+  };
+
   const handleDownloadBackup = async (item: BackupFileInfo) => {
     setDownloadingFile(item.filename);
     try {
@@ -201,6 +229,19 @@ export default function GestaoBackups() {
             <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
             Atualizar
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleRehearsal()}
+            disabled={isRehearsing}
+          >
+            {isRehearsing ? (
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+            ) : (
+              <ShieldCheck className="h-4 w-4 mr-2" />
+            )}
+            Testar Restauração
+          </Button>
           <Button size="sm" onClick={() => void handleCreateBackup()} disabled={isCreating}>
             {isCreating ? (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -239,6 +280,19 @@ export default function GestaoBackups() {
               {data?.latest_backup
                 ? `Último ${formatAge(data.latest_backup.age_hours)}`
                 : 'Nenhum backup encontrado'}
+              {data?.is_stale && data.stale_hours ? ` — acima do limite de ${data.stale_hours} h` : ''}
+            </p>
+            <p
+              className={`text-xs ${
+                data?.last_rehearsal && !data.last_rehearsal.ok ? 'text-destructive font-medium' : 'text-muted-foreground'
+              }`}
+              data-testid="rehearsal-status"
+            >
+              {!data?.last_rehearsal
+                ? 'Restauração ainda não testada'
+                : data.last_rehearsal.ok
+                  ? `Restauração testada em ${formatDateTime(data.last_rehearsal.ran_at)}`
+                  : `Teste de restauração falhou: ${data.last_rehearsal.error ?? 'erro desconhecido'}`}
             </p>
           </CardContent>
         </Card>

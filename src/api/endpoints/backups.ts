@@ -19,6 +19,18 @@ export interface BackupFileInfo {
   age_hours?: number;
 }
 
+export interface RestoreRehearsalReport {
+  ok: boolean;
+  ran_at: string;
+  backup_file: string | null;
+  integrity: string | null;
+  tables: Record<string, number>;
+  live_tables: Record<string, number>;
+  missing_critical_tables: string[];
+  error: string | null;
+  duration_seconds?: number;
+}
+
 export interface BackupStatusResponse {
   status: 'ok' | 'warning' | 'not_applicable';
   auto_backup_enabled: boolean;
@@ -32,6 +44,9 @@ export interface BackupStatusResponse {
   version_stamp: string;
   last_version_backed_up: string | null;
   version_synced: boolean;
+  stale_hours?: number;
+  is_stale?: boolean;
+  last_rehearsal?: RestoreRehearsalReport | null;
   backups: BackupFileInfo[];
 }
 
@@ -63,6 +78,9 @@ export interface ApiHealthResponse {
     version_synced: boolean;
     mirror_accessible: boolean;
     latest_backup: BackupFileInfo | null;
+    stale_hours?: number;
+    is_stale?: boolean;
+    last_rehearsal?: RestoreRehearsalReport | null;
   };
 }
 
@@ -99,6 +117,16 @@ export const backupsApi = {
     requireSessionToken();
     const response = await apiClient.post<VerifyBackupResponse>(
       `/admin/backups/${encodeURIComponent(filename)}/verify`
+    );
+    return response.data;
+  },
+
+  rehearseRestore: async (filename?: string): Promise<RestoreRehearsalReport> => {
+    requireSessionToken();
+    const response = await apiClient.post<RestoreRehearsalReport>(
+      '/admin/backups/rehearsal',
+      null,
+      { params: filename ? { filename } : undefined }
     );
     return response.data;
   },

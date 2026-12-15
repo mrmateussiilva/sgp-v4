@@ -10,6 +10,7 @@ vi.mock('@/api/endpoints/backups', () => ({
     verifyBackup: vi.fn(),
     downloadBackup: vi.fn(),
     getHealthStatus: vi.fn(),
+    rehearseRestore: vi.fn(),
   },
 }));
 
@@ -163,6 +164,58 @@ describe('GestaoBackups Page', () => {
     await waitFor(() => {
       expect(backupsApi.createManualBackup).toHaveBeenCalledTimes(1);
       expect(createBtn).not.toBeDisabled();
+    });
+  });
+
+  it('exibe status do ultimo teste de restauracao e executa o ensaio com sucesso', async () => {
+    vi.mocked(backupsApi.getBackups).mockResolvedValue({ ...sampleResponse, last_rehearsal: null });
+    vi.mocked(backupsApi.rehearseRestore).mockResolvedValueOnce({
+      ok: true,
+      ran_at: '2026-12-14T22:10:00Z',
+      backup_file: 'banco_startup_v1.4.4-20261214.db',
+      integrity: 'ok',
+      tables: { pedidos: 3, user: 1 },
+      live_tables: { pedidos: 3 },
+      missing_critical_tables: [],
+      error: null,
+    });
+
+    render(<GestaoBackups />);
+    expect(await screen.findByTestId('rehearsal-status')).toHaveTextContent(/ainda não testada/i);
+
+    fireEvent.click(screen.getByRole('button', { name: /testar restauração/i }));
+    await waitFor(() => {
+      expect(backupsApi.rehearseRestore).toHaveBeenCalledTimes(1);
+      expect(backupsApi.getBackups).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('destaca falha do ensaio de restauracao e reabilita o botao', async () => {
+    vi.mocked(backupsApi.getBackups).mockResolvedValue({
+      ...sampleResponse,
+      last_rehearsal: {
+        ok: false,
+        ran_at: '2026-12-14T22:10:00Z',
+        backup_file: 'x.db',
+        integrity: null,
+        tables: {},
+        live_tables: {},
+        missing_critical_tables: ['user'],
+        error: 'Tabelas críticas ausentes',
+      },
+    });
+    vi.mocked(backupsApi.rehearseRestore).mockRejectedValueOnce({
+      response: { status: 422, data: { detail: { report: { error: 'Tabelas críticas ausentes' } } } },
+    });
+
+    render(<GestaoBackups />);
+    expect(await screen.findByTestId('rehearsal-status')).toHaveTextContent(/falhou: Tabelas críticas ausentes/i);
+
+    const btn = screen.getByRole('button', { name: /testar restauração/i });
+    fireEvent.click(btn);
+    await waitFor(() => {
+      expect(backupsApi.rehearseRestore).toHaveBeenCalledTimes(1);
+      expect(btn).not.toBeDisabled();
     });
   });
 });

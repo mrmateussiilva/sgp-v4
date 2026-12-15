@@ -25,6 +25,7 @@ export function AdminStatusBanner() {
     const backupOk = !backupStatus || backupStatus === 'ok' || backupStatus === 'not_applicable';
     const isHealthy = dbOk && backupOk;
 
+    const rehearsalFailed = health?.backup?.last_rehearsal?.ok === false;
     const latestAge = health?.backup?.latest_backup?.age_hours;
     const backupText = !health
         ? 'verificando...'
@@ -33,7 +34,13 @@ export function AdminStatusBanner() {
                 ? `backup há ${Math.max(1, Math.round(latestAge * 60))} min`
                 : `backup há ${latestAge.toFixed(1)} h`
             : backupStatus === 'warning'
-                ? 'backup desatualizado ou pendente'
+                ? rehearsalFailed
+                    ? 'último teste de restauração FALHOU'
+                    : !health.backup?.latest_backup
+                        ? 'nenhum backup encontrado'
+                        : typeof latestAge === 'number'
+                            ? `backup desatualizado (há ${latestAge.toFixed(1)} h, limite ${health.backup?.stale_hours ?? 24} h)`
+                            : 'backup desatualizado ou pendente'
                 : `API v${health.version}`;
 
     return (
