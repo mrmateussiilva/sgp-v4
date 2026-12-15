@@ -57,8 +57,17 @@ function isDesignerArtReadyEvent(message: OrderEventMessage): message is OrderEv
   );
 }
 
+function buildNotificationsUrl(apiUrl: string, path: string): string {
+  const normalized = apiUrl.replace(/\/+$/, '');
+  const base = normalized.endsWith('/api') ? normalized : `${normalized}/api`;
+  return `${base}${path}`;
+}
+
 class DesignerNotificationService {
   private unsubscribe: (() => void) | null = null;
+  private inFlightFetch: Promise<number> | null = null;
+  private pendingRefetch = false;
+  private pendingNotifyNew = false;
 
   /**
    * Inicializa a escuta de eventos. Seguro para chamar múltiplas vezes —
@@ -78,7 +87,14 @@ class DesignerNotificationService {
   }
 
   private handleMessage = (message: OrderEventMessage): void => {
-    if (!isDesignerArtReadyEvent(message)) return;
+    if (message.type !== 'designer_art_ready') return;
+
+    // Contrato atual do backend: broadcast enxuto {"type": "designer_art_ready"}
+    // sem dados de usuário no socket compartilhado; cada cliente busca suas notificações autenticadas.
+    if (!isDesignerArtReadyEvent(message)) {
+      void this.fetchUnreadFromBackend({ notifyNew: true });
+      return;
+    }
 
     const event = message as unknown as DesignerArtReadyEvent;
     const { userId } = useAuthStore.getState();
@@ -135,19 +151,61 @@ class DesignerNotificationService {
   }
 
   /**
-   * Busca notificações não lidas do backend (cenário de app fechado / reconexão).
+   * Busca notificações não lidas do backend (cenário de app fechado / reconexão
+   * ou sinal realtime `designer_art_ready` sem payload).
    * Adiciona ao store e retorna o total não lido.
    */
-  async fetchUnreadFromBackend(): Promise<number> {
+  async fetchUnreadFromBackend(options: { notifyNew?: boolean } = {}): Promise<number> {
+    const notifyNew = Boolean(options.notifyNew);
+
+    if (this.inFlightFetch) {
+      this.pendingRefetch = true;
+      if (notifyNew) {
+        this.pendingNotifyNew = true;
+      }
+      return this.inFlightFetch;
+    }
+
+    const run = async (): Promise<number> => {
+      let latestUnreadCount = 0;
+      let shouldNotify = notifyNew;
+
+      try {
+        while (true) {
+          this.pendingRefetch = false;
+          this.pendingNotifyNew = false;
+
+          latestUnreadCount = await this.performFetchUnread(shouldNotify);
+
+          if (!this.pendingRefetch) {
+            break;
+          }
+          shouldNotify = this.pendingNotifyNew;
+        }
+      } finally {
+        this.inFlightFetch = null;
+      }
+
+      return latestUnreadCount;
+    };
+
+    this.inFlightFetch = run();
+    return this.inFlightFetch;
+  }
+
+  private async performFetchUnread(notifyNew: boolean): Promise<number> {
     const apiUrl = getApiUrl();
     const token = useAuthStore.getState().sessionToken;
 
     if (!apiUrl || !token) return 0;
 
     try {
-      const response = await fetch(`${apiUrl}/api/notificacoes/designer?include_read=false&limit=50`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await fetch(
+        buildNotificationsUrl(apiUrl, '/notificacoes/designer?include_read=false&limit=50'),
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
 
       if (!response.ok) {
         logger.warn('[DesignerNotif] Falha ao buscar notificações do backend:', response.status);
@@ -169,11 +227,29 @@ class DesignerNotificationService {
         read: item.visualizada,
       }));
 
+      const seen = getSeenIds();
+      const newlyArrived: DesignerNotificationItem[] = [];
+      for (const item of items) {
+        if (!seen.has(item.notification_id)) {
+          markSeen(item.notification_id);
+          if (!item.read) {
+            newlyArrived.push(item);
+          }
+        }
+      }
+
       const store = useDesignerNotificationStore.getState();
       const localActionItems = store.notifications.filter((n) =>
         n.notification_id.startsWith('action-')
       );
       store.setNotifications([...localActionItems, ...items]);
+
+      if (notifyNew) {
+        for (const item of newlyArrived) {
+          this.sendNative(item);
+          logger.info('[DesignerNotif] Notificação realtime recebida:', item.title, '| pedido:', item.order_id);
+        }
+      }
 
       return items.filter((n) => !n.read).length;
     } catch (err) {
@@ -200,7 +276,7 @@ class DesignerNotificationService {
     if (!apiUrl || !token) return;
 
     try {
-      await fetch(`${apiUrl}/api/notificacoes/${notificationId}/read`, {
+      await fetch(buildNotificationsUrl(apiUrl, `/notificacoes/${notificationId}/read`), {
         method: 'PATCH',
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -222,7 +298,7 @@ class DesignerNotificationService {
     if (!apiUrl || !token) return;
 
     try {
-      await fetch(`${apiUrl}/api/notificacoes/read-all`, {
+      await fetch(buildNotificationsUrl(apiUrl, '/notificacoes/read-all'), {
         method: 'PATCH',
         headers: { Authorization: `Bearer ${token}` },
       });

@@ -1,3 +1,4 @@
+import { ordersApi } from '@/api/endpoints/orders';
 import { mapPedidoFromApi } from '@/api/mappers';
 import { ApiPedido } from '@/api/types';
 import { ordersSocket, type OrderEventMessage } from '@/lib/realtimeOrders';
@@ -20,6 +21,19 @@ const VALID_STAGES: ProductionStageKey[] = [
   'pronto',
 ];
 
+function extractOrderId(rawMsg: Record<string, unknown>): number {
+  const rawOrder = rawMsg.order as Record<string, unknown> | undefined;
+  const parsed = Number(rawMsg.order_id ?? rawOrder?.id ?? 0);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function isSlimOrMissingItems(rawMsg: Record<string, unknown>): boolean {
+  if (rawMsg.order_slim === true) return true;
+  const rawOrder = rawMsg.order as Record<string, unknown> | undefined;
+  if (!rawOrder || typeof rawOrder !== 'object') return true;
+  return !Array.isArray(rawOrder.items) && !Array.isArray(rawOrder.itens);
+}
+
 function extractOrder(raw: unknown): OrderWithItems | null {
   if (!raw || typeof raw !== 'object') return null;
   const candidate = raw as Record<string, unknown>;
@@ -32,6 +46,28 @@ function extractOrder(raw: unknown): OrderWithItems | null {
     logger.debug('[actionRealtimeService] Não foi possível mapear pedido do WebSocket:', err);
     return null;
   }
+}
+
+async function resolveFullOrder(rawMsg: Record<string, unknown>): Promise<OrderWithItems | null> {
+  const inlineOrder = extractOrder(rawMsg.order);
+  if (!isSlimOrMissingItems(rawMsg) && inlineOrder) {
+    return inlineOrder;
+  }
+
+  const orderId = extractOrderId(rawMsg);
+  if (orderId > 0) {
+    try {
+      return await ordersApi.getOrderByIdFresh(orderId);
+    } catch (err) {
+      logger.debug(
+        '[actionRealtimeService] Falha ao hidratar pedido slim #%s via API; usando payload parcial:',
+        orderId,
+        err
+      );
+    }
+  }
+
+  return inlineOrder;
 }
 
 class ActionRealtimeService {
@@ -66,15 +102,16 @@ class ActionRealtimeService {
     }
 
     if (type === 'order_created') {
-      const order = extractOrder(rawMsg.order);
-      if (order) {
-        scheduleOrderEvent({ trigger: 'order_created', order });
-      }
+      void resolveFullOrder(rawMsg).then((order) => {
+        if (order) {
+          scheduleOrderEvent({ trigger: 'order_created', order });
+        }
+      });
       return;
     }
 
     if (type === 'order_deleted') {
-      const orderId = Number(rawMsg.order_id ?? (rawMsg.order as Record<string, unknown> | undefined)?.id ?? 0);
+      const orderId = extractOrderId(rawMsg);
       if (orderId > 0) {
         cancelAllScheduledOrderEvents(orderId);
       }
@@ -86,17 +123,17 @@ class ActionRealtimeService {
     }
 
     if (type === 'order_updated' || type === 'order_status_updated') {
-      const order = extractOrder(rawMsg.order);
-      if (!order) return;
-
       const uncheckedStages = Array.isArray(rawMsg.unchecked_stages)
         ? (rawMsg.unchecked_stages as string[]).filter((s): s is ProductionStageKey =>
             VALID_STAGES.includes(s as ProductionStageKey)
           )
         : [];
 
-      for (const stage of uncheckedStages) {
-        cancelScheduledStageEvent(order.id, stage);
+      const orderId = extractOrderId(rawMsg);
+      if (orderId > 0) {
+        for (const stage of uncheckedStages) {
+          cancelScheduledStageEvent(orderId, stage);
+        }
       }
 
       const changedStages = Array.isArray(rawMsg.changed_stages)
@@ -105,25 +142,35 @@ class ActionRealtimeService {
           )
         : [];
 
-      if (type === 'order_status_updated') {
-        if (changedStages.length > 0) {
-          scheduleOrderEvent({
-            trigger: 'stage_changed',
-            order,
-            changedStages,
-          });
+      void resolveFullOrder(rawMsg).then((order) => {
+        if (!order) return;
+
+        if (orderId <= 0) {
+          for (const stage of uncheckedStages) {
+            cancelScheduledStageEvent(order.id, stage);
+          }
+        }
+
+        if (type === 'order_status_updated') {
+          if (changedStages.length > 0) {
+            scheduleOrderEvent({
+              trigger: 'stage_changed',
+              order,
+              changedStages,
+            });
+          } else {
+            scheduleOrderEvent({
+              trigger: 'status_changed',
+              order,
+            });
+          }
         } else {
           scheduleOrderEvent({
-            trigger: 'status_changed',
+            trigger: 'order_updated',
             order,
           });
         }
-      } else {
-        scheduleOrderEvent({
-          trigger: 'order_updated',
-          order,
-        });
-      }
+      });
     }
   };
 }

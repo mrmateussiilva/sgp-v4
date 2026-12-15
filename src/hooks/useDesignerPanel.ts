@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { designersApi } from '@/api/endpoints/designers';
+import { designersApi, type StatusArte } from '@/api/endpoints/designers';
 import { DesignerArteItem } from '@/types';
 import { useToast } from '@/hooks/use-toast';
 import { useAuthStore } from '@/store/authStore';
@@ -36,12 +36,16 @@ export function useDesignerPanel() {
     const endDateRef = useRef(endDate);
     const itemsRef = useRef(items);
     const isRefreshingRef = useRef(isRefreshing);
+    const activeDesignerRef = useRef(activeDesigner);
+    // Preserva estado otimista apenas enquanto o PATCH daquele item está em andamento.
+    const pendingStatusUpdatesRef = useRef<Map<number, StatusArte>>(new Map());
 
     useEffect(() => { offsetRef.current = offset; }, [offset]);
     useEffect(() => { startDateRef.current = startDate; }, [startDate]);
     useEffect(() => { endDateRef.current = endDate; }, [endDate]);
     useEffect(() => { itemsRef.current = items; }, [items]);
     useEffect(() => { isRefreshingRef.current = isRefreshing; }, [isRefreshing]);
+    useEffect(() => { activeDesignerRef.current = activeDesigner; }, [activeDesigner]);
 
     // Busca inicial de designers ativos
     useEffect(() => {
@@ -95,14 +99,15 @@ export function useDesignerPanel() {
                 });
                 setOffset(currentOffset);
             } else {
-                setItems(prev => {
-                    // Correção defensiva para o Bug 1: preservar o status local temporariamente
-                    // caso o backend ainda não tenha retornado a alteração
-                    const localStatusMap = new Map(prev.map(i => [i.item_id, i.status_arte]));
-                    return designerItems.map(item => ({
-                        ...item,
-                        status_arte: localStatusMap.get(item.item_id) ?? item.status_arte
-                    }));
+                const mergedItems = designerItems.map(item => {
+                    const pendingStatus = pendingStatusUpdatesRef.current.get(item.item_id);
+                    return pendingStatus ? { ...item, status_arte: pendingStatus } : item;
+                });
+                setItems(mergedItems);
+                setSelectedItem(prev => {
+                    if (!prev) return prev;
+                    const updated = mergedItems.find(i => i.item_id === prev.item_id);
+                    return updated ?? prev;
                 });
                 setOffset(0);
             }
@@ -141,9 +146,10 @@ export function useDesignerPanel() {
         };
     }, [autoRefreshEnabled, activeDesigner, refreshItems]);
 
-    // Atualização otimista com rollback
+    // Atualização otimista com rollback e tratamento de conflito (HTTP 409)
     const toggleStatusArte = async (item: DesignerArteItem) => {
-        const newStatus = item.status_arte === 'liberado' ? 'aguardando' : 'liberado';
+        const newStatus: StatusArte = item.status_arte === 'liberado' ? 'aguardando' : 'liberado';
+        pendingStatusUpdatesRef.current.set(item.item_id, newStatus);
         
         // Atualiza imediatamente local
         setItems(prev => prev.map(i =>
@@ -159,19 +165,37 @@ export function useDesignerPanel() {
                 title: newStatus === 'liberado' ? 'Arte liberada!' : 'Arte aguardando',
                 description: newStatus === 'liberado' ? 'A arte foi movida para a coluna de liberados.' : 'A arte voltou para a fila de espera.',
             });
-        } catch (error) {
+        } catch (error: unknown) {
             console.error('Erro ao atualizar status da arte:', error);
             // Rollback em caso de falha
             setItems(prev => prev.map(i =>
                 i.item_id === item.item_id ? { ...i, status_arte: item.status_arte } : i
             ));
             setSelectedItem(prev => prev?.item_id === item.item_id ? { ...prev, status_arte: item.status_arte } : prev);
-            
-            toast({
-                title: 'Erro ao atualizar',
-                description: 'Não foi possível mudar o status da arte.',
-                variant: 'destructive',
-            });
+
+            const response = (error as { response?: { status?: number; data?: { detail?: unknown } } })?.response;
+            const statusCode = response?.status;
+            const detail = typeof response?.data?.detail === 'string' ? response.data.detail : undefined;
+
+            if (statusCode === 409) {
+                toast({
+                    title: 'Arte alterada por outro usuário',
+                    description: detail || 'A arte mudou. O painel foi atualizado — tente novamente.',
+                    variant: 'destructive',
+                });
+                if (activeDesignerRef.current) {
+                    pendingStatusUpdatesRef.current.delete(item.item_id);
+                    void refreshItems(activeDesignerRef.current, false);
+                }
+            } else {
+                toast({
+                    title: 'Erro ao atualizar',
+                    description: detail || 'Não foi possível mudar o status da arte.',
+                    variant: 'destructive',
+                });
+            }
+        } finally {
+            pendingStatusUpdatesRef.current.delete(item.item_id);
         }
     };
 

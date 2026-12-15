@@ -134,4 +134,56 @@ describe('useDesignerPanel Hook', () => {
     expect(result.current.items).toHaveLength(2);
   });
 
+  it('deve refletir reset de status_arte vindo do backend durante refreshItems', async () => {
+    const { result } = renderHook(() => useDesignerPanel());
+
+    await waitFor(() => {
+      expect(result.current.items).toHaveLength(2);
+    });
+
+    // Item 102 vem originalmente como 'liberado' no mock
+    expect(result.current.items[1].status_arte).toBe('liberado');
+
+    const updatedFromServer = result.current.items.map((item) =>
+      item.item_id === 102 ? { ...item, status_arte: 'aguardando' as const } : item
+    );
+    vi.spyOn(designersApi, 'getItensPorDesigner').mockResolvedValueOnce(updatedFromServer);
+
+    await act(async () => {
+      await result.current.refreshItems('Designer 1', false);
+    });
+
+    // Backend é fonte da verdade: reset automático por troca de imagem deve aparecer no painel
+    expect(result.current.items[1].status_arte).toBe('aguardando');
+  });
+
+  it('deve fazer rollback e recarregar o painel ao receber HTTP 409 em toggleStatusArte', async () => {
+    const conflictError = Object.assign(new Error('Conflict'), {
+      response: {
+        status: 409,
+        data: { detail: 'A arte mudou. Atualize o painel e tente novamente.' },
+      },
+    });
+    vi.spyOn(designersApi, 'patchStatusArte').mockRejectedValueOnce(conflictError);
+
+    const { result } = renderHook(() => useDesignerPanel());
+
+    await waitFor(() => {
+      expect(result.current.items).toHaveLength(2);
+    });
+
+    const getItensSpy = vi.spyOn(designersApi, 'getItensPorDesigner');
+    getItensSpy.mockClear();
+
+    const item = result.current.items[0];
+    await act(async () => {
+      await result.current.toggleStatusArte(item);
+    });
+
+    await waitFor(() => {
+      expect(result.current.items[0].status_arte).toBe('aguardando');
+      expect(getItensSpy).toHaveBeenCalledWith('Designer 1', expect.objectContaining({ offset: 0 }));
+    });
+  });
+
 });
