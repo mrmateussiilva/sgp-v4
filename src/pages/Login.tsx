@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Lock, Loader2, Eye, EyeOff, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { api } from '../services/api';
+import { Lock, Loader2, Eye, EyeOff, AlertCircle, CheckCircle2, Server } from 'lucide-react';
+import { api, getApiUrl } from '../services/api';
 import { useAuthStore } from '../store/authStore';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
@@ -42,7 +42,7 @@ export default function Login() {
       // Usar X-Silent-Request para evitar que o interceptor global onApiFailure
       // redirecione para a tela de ConfigApi durante o login.
       // Também definimos um timeout local mais curto para falhar rápido se offline.
-      const loginRequest = { username, password };
+      const loginRequest = { username: username.trim(), password };
       const response = await api.login(loginRequest);
 
       if (response.success && response.user_id && response.username && response.session_token) {
@@ -155,6 +155,7 @@ export default function Login() {
                   )}
                   autoComplete="current-password"
                   disabled={loading}
+                  noUppercase
                 />
                 <button
                   type="button"
@@ -217,6 +218,15 @@ export default function Login() {
                   <span className="text-[9px] font-black text-green-600 uppercase tracking-tight">Sistema operacional</span>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('sgp:open-api-config'))}
+                className="inline-flex items-center gap-1.5 text-[10px] font-bold text-slate-400 hover:text-primary transition-colors tracking-wide"
+                title="Alterar endereço do servidor da API"
+              >
+                <Server className="h-3 w-3" />
+                <span>Servidor: {getApiUrl() || 'não configurado'} (trocar)</span>
+              </button>
               <a
                 href="https://finderbit.com.br"
                 target="_blank"

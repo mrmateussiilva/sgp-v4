@@ -51,6 +51,16 @@ function App() {
   const [updateVersion, setUpdateVersion] = useState<string>('');
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
 
+  // Permite abrir manualmente a tela de configuração da API a partir do Login
+  useEffect(() => {
+    const handleOpenApiConfig = () => {
+      setFallbackReason('no_config');
+      setShowFallback(true);
+    };
+    window.addEventListener('sgp:open-api-config', handleOpenApiConfig);
+    return () => window.removeEventListener('sgp:open-api-config', handleOpenApiConfig);
+  }, []);
+
   // Notificação de nova versão agora é gerenciada pelo componente UpdateBanner
   // para ser mais persistente e visível em todo o sistema.
   useTauriUpdater();
