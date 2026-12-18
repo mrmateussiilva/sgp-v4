@@ -22,6 +22,7 @@ vi.mock('@/api/endpoints/orders', () => ({
     resetOrderIds: vi.fn(),
     getOrdersByDeliveryDateRange: vi.fn(),
     getOrderFicha: vi.fn(),
+    getOrderHistory: vi.fn(),
   },
 }));
 
@@ -47,6 +48,7 @@ describe('services/api (fachada) — apenas delegação', () => {
     expect(api.getRelatorioEnviosPedidos).toBe(ordersApi.getRelatorioEnviosPedidos);
     expect(api.deleteAllOrders).toBe(ordersApi.deleteAllOrders);
     expect(api.resetOrderIds).toBe(ordersApi.resetOrderIds);
+    expect(api.getOrderHistory).toBe(ordersApi.getOrderHistory);
   });
 
   it('os aliases "ForTable" apontam para a mesma função', () => {
@@ -70,7 +72,6 @@ describe('services/api (fachada) — apenas delegação', () => {
   });
 
   it('stubs legados (devem sumir na migração) devolvem lista vazia', async () => {
-    expect(await api.getOrderHistory(1)).toEqual([]);
     expect(await getFichas()).toEqual([]);
   });
 });

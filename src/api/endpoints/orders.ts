@@ -11,6 +11,7 @@ import {
     UpdateOrderItemRequest,
     OrderFicha,
     DashboardSummary,
+    OrderAuditLogEntry,
 } from '../types';
 import {
     mapPedidoFromApi,
@@ -953,6 +954,12 @@ export const ordersApi = {
         requireSessionToken();
         const response = await apiClient.get<DashboardSummary>('/pedidos/summary');
         return response.data;
+    },
+
+    getOrderHistory: async (orderId: number): Promise<OrderAuditLogEntry[]> => {
+        requireSessionToken();
+        const response = await apiClient.get<OrderAuditLogEntry[]>(`/pedidos/${orderId}/historico`);
+        return Array.isArray(response.data) ? response.data : [];
     },
 
     batchUpdateStatus: async (

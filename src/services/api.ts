@@ -49,7 +49,7 @@ export const api = {
   getOrdersWithFiltersForTable: ordersApi.getOrdersWithFilters,
   getDashboardSummary: ordersApi.getDashboardSummary,
   getTotalOrdersCount: ordersApi.getTotalOrdersCount,
-  getOrderHistory: async (_?: number) => [],
+  getOrderHistory: ordersApi.getOrderHistory,
   getOrderFicha: ordersApi.getOrderFicha,
   // Orders by range
   getOrdersByDeliveryDateRange: ordersApi.getOrdersByDeliveryDateRange,
@@ -69,6 +69,8 @@ export const api = {
   getTecidosAtivos: resourcesApi.getTecidosAtivos,
   getFilamentosAtivos: resourcesApi.getFilamentosAtivos,
   getMateriaisAtivosPorTipo: resourcesApi.getMateriaisAtivosPorTipo,
+  adjustMaterialStock: resourcesApi.adjustMaterialStock,
+  getMaterialStockSummary: resourcesApi.getMaterialStockSummary,
   getFormasEnvioAtivas: resourcesApi.getFormasEnvioAtivas,
   getFormasPagamentoAtivas: resourcesApi.getFormasPagamentoAtivas,
 

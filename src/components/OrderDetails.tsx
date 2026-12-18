@@ -33,7 +33,15 @@ const FIELD_LABELS: Record<string, string> = {
   forma_pagamento_id: 'Forma de pagamento',
   observacao: 'Observação',
   valor_frete: 'Valor do frete',
+  valor_total: 'Valor total',
   status: 'Status',
+  financeiro: 'Financeiro',
+  conferencia: 'Conferência',
+  sublimacao: 'Sublimação',
+  costura: 'Costura',
+  expedicao: 'Expedição',
+  pronto: 'Pronto',
+  itens: 'Itens do pedido',
 };
 
 interface OrderDetailsProps {
