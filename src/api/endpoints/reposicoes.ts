@@ -49,6 +49,12 @@ export interface ReposicaoPainelResponse {
   items: ReposicaoPainelItem[];
 }
 
+export interface ReposicaoPorPedidoResponse {
+  pedido_id: number;
+  como_origem: ReposicaoPainelItem[];
+  como_reposicao: ReposicaoPainelItem | null;
+}
+
 export type ReposicaoStatus = 'Pendente' | 'Em Processamento' | 'Concluída' | 'Cancelada';
 
 const requireSessionToken = (): string => {
@@ -82,6 +88,12 @@ export const reposicoesApi = {
   getPainel: async (params?: { status?: string; limit?: number }): Promise<ReposicaoPainelResponse> => {
     requireSessionToken();
     const response = await apiClient.get<ReposicaoPainelResponse>('/reposicoes/painel', { params });
+    return response.data;
+  },
+
+  getPorPedido: async (pedidoId: number): Promise<ReposicaoPorPedidoResponse> => {
+    requireSessionToken();
+    const response = await apiClient.get<ReposicaoPorPedidoResponse>(`/reposicoes/por-pedido/${pedidoId}`);
     return response.data;
   },
 

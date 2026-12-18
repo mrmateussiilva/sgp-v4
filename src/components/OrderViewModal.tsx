@@ -3,9 +3,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 import { Separator } from './ui/separator';
-import { ChevronDown, Printer, Loader2, Save, Monitor, Edit2, X } from 'lucide-react';
+import { ChevronDown, Printer, Loader2, Save, Monitor, Edit2, X, Repeat, ExternalLink } from 'lucide-react';
 import { OrderItem, OrderWithItems } from '../types';
 import { api } from '../services/api';
+import type { ReposicaoPorPedidoResponse } from '../api/endpoints/reposicoes';
+import { parseReplacementObservacao } from '@/utils/orderReplacement';
 import { getItemDisplayEntries, FIELD_ALLOWED_TYPES } from '@/utils/order-item-display';
 import { logger } from '@/utils/logger';
 import { isValidImagePath } from '@/utils/path';
@@ -20,6 +22,7 @@ interface OrderViewModalProps {
   onClose: () => void;
   order: OrderWithItems | null;
   onOrderUpdate?: (updatedOrder: OrderWithItems) => void;
+  onSelectLinkedOrder?: (linkedOrder: OrderWithItems) => void;
 }
 
 export const OrderViewModal: React.FC<OrderViewModalProps> = ({
@@ -27,6 +30,7 @@ export const OrderViewModal: React.FC<OrderViewModalProps> = ({
   onClose,
   order,
   onOrderUpdate,
+  onSelectLinkedOrder,
 }) => {
   const [formasPagamento, setFormasPagamento] = useState<any[]>([]);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
@@ -42,7 +46,49 @@ export const OrderViewModal: React.FC<OrderViewModalProps> = ({
   const [itemImageErrors, setItemImageErrors] = useState<Record<string, boolean>>({});
   const [itemImageUrls, setItemImageUrls] = useState<Map<string, string>>(new Map());
   const [loadingImages, setLoadingImages] = useState<Set<string>>(new Set());
+  const [replacementLinks, setReplacementLinks] = useState<ReposicaoPorPedidoResponse | null>(null);
+  const [loadingLinkedId, setLoadingLinkedId] = useState<number | null>(null);
   const { toast } = useToast();
+
+  // Buscar vínculos bidirecionais de reposição ao abrir a ficha
+  useEffect(() => {
+    if (!isOpen || !order?.id || typeof api.getReposicoesPorPedido !== 'function') {
+      setReplacementLinks(null);
+      return;
+    }
+    let active = true;
+    api
+      .getReposicoesPorPedido(order.id)
+      .then((res) => {
+        if (active) setReplacementLinks(res);
+      })
+      .catch(() => {
+        if (active) setReplacementLinks(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, order?.id]);
+
+  const handleOpenLinkedOrder = async (targetOrderId: number) => {
+    const switchFn = onSelectLinkedOrder || onOrderUpdate;
+    if (!switchFn || loadingLinkedId !== null) return;
+    setLoadingLinkedId(targetOrderId);
+    try {
+      const fetchFn =
+        typeof api.getOrderByIdFresh === 'function' ? api.getOrderByIdFresh : api.getOrderById;
+      const targetOrder = await fetchFn(targetOrderId);
+      switchFn(targetOrder);
+    } catch {
+      toast({
+        title: 'Não foi possível abrir a ficha vinculada',
+        description: `Pedido ID ${targetOrderId} não encontrado.`,
+        variant: 'destructive',
+      });
+    } finally {
+      setLoadingLinkedId(null);
+    }
+  };
 
   // Buscar formas de pagamento
   useEffect(() => {
@@ -1443,9 +1489,132 @@ export const OrderViewModal: React.FC<OrderViewModalProps> = ({
 
           <div className="flex-1 overflow-y-auto space-y-4 px-4 sm:px-6 pb-6">
             {/* Cabeçalho do Pedido */}
-            <div className="text-center border-b pb-3">
-              <h2 className="text-xl sm:text-2xl font-bold">Pedido #{order.numero || order.id}</h2>
+            <div className="text-center border-b pb-3 space-y-2">
+              <div className="flex items-center justify-center gap-2 flex-wrap">
+                <h2 className="text-xl sm:text-2xl font-bold">Pedido #{order.numero || order.id}</h2>
+                {(replacementLinks?.como_reposicao || parseReplacementObservacao(order.observacao).isReplacement) && (
+                  <Badge className="bg-purple-600 text-white">
+                    {replacementLinks?.como_reposicao?.numero
+                      ? `Reposição ${replacementLinks.como_reposicao.numero}`
+                      : 'Ficha de Reposição'}
+                  </Badge>
+                )}
+              </div>
             </div>
+
+            {/* Banner de vínculo: Esta ficha É uma reposição */}
+            {(replacementLinks?.como_reposicao || parseReplacementObservacao(order.observacao).isReplacement) && (
+              <div
+                className="rounded-lg border border-purple-300 dark:border-purple-800 bg-purple-50/80 dark:bg-purple-950/30 px-4 py-3 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                data-testid="ficha-como-reposicao-banner"
+              >
+                <div className="space-y-0.5">
+                  <div className="font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5 flex-wrap">
+                    <Repeat className="h-4 w-4 shrink-0" />
+                    <span>
+                      Ficha de Reposição
+                      {replacementLinks?.como_reposicao?.numero ? ` (${replacementLinks.como_reposicao.numero})` : ''}
+                    </span>
+                    {replacementLinks?.como_reposicao?.zero_values && (
+                      <Badge variant="outline" className="text-[10px] border-purple-400 text-purple-800 dark:text-purple-200">
+                        Cortesia
+                      </Badge>
+                    )}
+                    {replacementLinks?.como_reposicao?.status && (
+                      <Badge variant="outline" className="text-[10px]">
+                        {replacementLinks.como_reposicao.status}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-purple-800 dark:text-purple-300">
+                    {replacementLinks?.como_reposicao ? (
+                      <>
+                        Origem: <strong>Pedido #{replacementLinks.como_reposicao.pedido_numero || replacementLinks.como_reposicao.order_id}</strong>
+                        {' • '}Motivo: <strong>{replacementLinks.como_reposicao.motivo}</strong>
+                      </>
+                    ) : (
+                      <>
+                        {parseReplacementObservacao(order.observacao).originOrderNumber && (
+                          <>
+                            Origem: <strong>Pedido #{parseReplacementObservacao(order.observacao).originOrderNumber}</strong>
+                            {' • '}
+                          </>
+                        )}
+                        {parseReplacementObservacao(order.observacao).motivo && (
+                          <>Motivo: <strong>{parseReplacementObservacao(order.observacao).motivo}</strong></>
+                        )}
+                      </>
+                    )}
+                  </p>
+                </div>
+                {replacementLinks?.como_reposicao?.order_id && (onSelectLinkedOrder || onOrderUpdate) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={loadingLinkedId === replacementLinks.como_reposicao.order_id}
+                    onClick={() => void handleOpenLinkedOrder(replacementLinks.como_reposicao!.order_id)}
+                    className="shrink-0 text-xs"
+                  >
+                    {loadingLinkedId === replacementLinks.como_reposicao.order_id ? (
+                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                    ) : (
+                      <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
+                    )}
+                    Ver pedido original
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {/* Banner de vínculo: Este pedido POSSUI reposições geradas */}
+            {(replacementLinks?.como_origem?.length ?? 0) > 0 && (
+              <div
+                className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50/70 dark:bg-rose-950/20 px-4 py-3 text-sm space-y-2"
+                data-testid="ficha-como-origem-banner"
+              >
+                <div className="font-bold text-rose-900 dark:text-rose-200 flex items-center gap-1.5 text-xs uppercase tracking-wide">
+                  <Repeat className="h-3.5 w-3.5" />
+                  Reposições deste pedido ({replacementLinks!.como_origem.length})
+                </div>
+                <div className="space-y-1.5">
+                  {replacementLinks!.como_origem.map((rep) => (
+                    <div
+                      key={rep.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs bg-background/70 rounded-md px-3 py-1.5 border border-rose-200/60 dark:border-rose-900/50"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <strong>{rep.numero || `#${rep.id}`}</strong>
+                        <Badge variant="outline" className="text-[10px]">
+                          {rep.status}
+                        </Badge>
+                        {rep.replacement_numero && (
+                          <span className="text-muted-foreground">→ Ficha #{rep.replacement_numero}</span>
+                        )}
+                        <span className="text-muted-foreground">• {rep.motivo}</span>
+                      </div>
+                      {rep.replacement_order_id && (onSelectLinkedOrder || onOrderUpdate) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={loadingLinkedId === rep.replacement_order_id}
+                          onClick={() => void handleOpenLinkedOrder(rep.replacement_order_id!)}
+                          className="h-7 px-2 text-xs shrink-0"
+                        >
+                          {loadingLinkedId === rep.replacement_order_id ? (
+                            <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                          ) : (
+                            <ExternalLink className="h-3 w-3 mr-1" />
+                          )}
+                          Abrir ficha
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Informações Principais */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">

@@ -12,6 +12,9 @@ import {
   type ReposicaoPainelResponse,
   type ReposicaoStatus,
 } from '@/api/endpoints/reposicoes';
+import { api } from '@/services/api';
+import type { OrderWithItems } from '@/types';
+import { OrderViewModal } from '@/components/OrderViewModal';
 
 const STATUS_FILTERS: Array<{ value: ReposicaoStatus | 'todas'; label: string }> = [
   { value: 'todas', label: 'Todas' },
@@ -47,6 +50,27 @@ export default function GestaoReposicoes() {
   const [filter, setFilter] = useState<ReposicaoStatus | 'todas'>('todas');
   const [isLoading, setIsLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [viewingOrder, setViewingOrder] = useState<OrderWithItems | null>(null);
+  const [openingOrderId, setOpeningOrderId] = useState<number | null>(null);
+
+  const handleOpenFicha = async (orderId: number) => {
+    if (openingOrderId !== null) return;
+    setOpeningOrderId(orderId);
+    try {
+      const fetchFn =
+        typeof api.getOrderByIdFresh === 'function' ? api.getOrderByIdFresh : api.getOrderById;
+      const fetched = await fetchFn(orderId);
+      setViewingOrder(fetched);
+    } catch {
+      toast({
+        title: 'Erro ao abrir ficha',
+        description: `Não foi possível carregar o pedido ID ${orderId}.`,
+        variant: 'destructive',
+      });
+    } finally {
+      setOpeningOrderId(null);
+    }
+  };
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -172,11 +196,29 @@ export default function GestaoReposicoes() {
                 <TableRow key={item.id}>
                   <TableCell className="font-medium">{item.numero ?? `#${item.id}`}</TableCell>
                   <TableCell>
-                    <div className="text-sm">{item.pedido_numero ? `#${item.pedido_numero}` : `ID ${item.order_id}`}</div>
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenFicha(item.order_id)}
+                      className="text-sm font-medium text-primary hover:underline text-left"
+                      title="Abrir ficha do pedido original"
+                    >
+                      {item.pedido_numero ? `#${item.pedido_numero}` : `ID ${item.order_id}`}
+                    </button>
                     <div className="text-xs text-muted-foreground">{item.pedido_cliente ?? ''}</div>
                   </TableCell>
                   <TableCell>
-                    {item.replacement_numero ? `#${item.replacement_numero}` : item.replacement_order_id ? `ID ${item.replacement_order_id}` : '—'}
+                    {item.replacement_order_id ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenFicha(item.replacement_order_id!)}
+                        className="text-sm font-medium text-primary hover:underline text-left"
+                        title="Abrir ficha de reposição"
+                      >
+                        {item.replacement_numero ? `#${item.replacement_numero}` : `ID ${item.replacement_order_id}`}
+                      </button>
+                    ) : (
+                      '—'
+                    )}
                     {item.zero_values && <span className="ml-1 text-xs text-muted-foreground">(cortesia)</span>}
                   </TableCell>
                   <TableCell className="max-w-[240px] truncate" title={item.motivo}>{item.motivo}</TableCell>
@@ -206,6 +248,17 @@ export default function GestaoReposicoes() {
           </Table>
         </CardContent>
       </Card>
+
+      <OrderViewModal
+        isOpen={Boolean(viewingOrder)}
+        onClose={() => setViewingOrder(null)}
+        order={viewingOrder}
+        onOrderUpdate={(updated) => {
+          setViewingOrder(updated);
+          void load();
+        }}
+        onSelectLinkedOrder={(linked) => setViewingOrder(linked)}
+      />
     </div>
   );
 }

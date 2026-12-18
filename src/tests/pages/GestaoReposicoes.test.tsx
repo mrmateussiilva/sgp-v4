@@ -3,6 +3,16 @@ import { render, screen, fireEvent, waitFor } from '../test-utils';
 import GestaoReposicoes from '@/pages/admin/GestaoReposicoes';
 import Admin from '@/pages/Admin';
 import { reposicoesApi, type ReposicaoPainelResponse } from '@/api/endpoints/reposicoes';
+import { api } from '@/services/api';
+
+vi.mock('@/services/api', () => ({
+  api: {
+    getOrderByIdFresh: vi.fn(),
+    getOrderById: vi.fn(),
+    getFormasPagamentoAtivas: vi.fn().mockResolvedValue([]),
+    getReposicoesPorPedido: vi.fn().mockResolvedValue({ pedido_id: 10, como_origem: [], como_reposicao: null }),
+  },
+}));
 
 vi.mock('@/api/endpoints/reposicoes', () => ({
   reposicoesApi: {
@@ -111,6 +121,28 @@ describe('GestaoReposicoes', () => {
     vi.mocked(reposicoesApi.getPainel).mockResolvedValue({ counts: { total: 0 }, items: [] });
     fireEvent.click(screen.getByRole('button', { name: 'Canceladas' }));
     expect(await screen.findByText(/nenhuma reposição encontrada/i)).toBeInTheDocument();
+  });
+
+  it('abre a Ficha de Pedido ao clicar no número do pedido original ou da reposição', async () => {
+    vi.mocked(api.getOrderByIdFresh).mockResolvedValueOnce({
+      id: 11,
+      numero: '000106',
+      cliente: 'Cliente Ficha Vinculada',
+      customer_name: 'Cliente Ficha Vinculada',
+      address: '',
+      status: 'Pendente' as never,
+      total_value: 0,
+      items: [],
+    });
+
+    render(<GestaoReposicoes />);
+    const repBtn = await screen.findByRole('button', { name: '#000106' });
+    fireEvent.click(repBtn);
+
+    await waitFor(() => {
+      expect(api.getOrderByIdFresh).toHaveBeenCalledWith(11);
+    });
+    expect(await screen.findByText('Cliente Ficha Vinculada')).toBeInTheDocument();
   });
 });
 

@@ -156,7 +156,10 @@ const InfoRow: React.FC<{ label: string; value: unknown; name?: string }> = ({ l
 /**
  * Componente principal da Ficha de Produção
  */
-export const FichaProducaoPDF: React.FC<{ item: OrderItem }> = ({ item }) => {
+export const FichaProducaoPDF: React.FC<{ item: OrderItem; isReposicao?: boolean }> = ({
+  item,
+  isReposicao = false,
+}) => {
   // Tentar carregar imagem se existir
   const hasImage = item.imagem && item.imagem.trim() !== '';
   const imageSrc = hasImage ? item.imagem : undefined;
@@ -166,7 +169,9 @@ export const FichaProducaoPDF: React.FC<{ item: OrderItem }> = ({ item }) => {
       <Page size="A4" style={styles.page}>
         {/* Cabeçalho */}
         <View style={styles.header}>
-          <Text style={styles.title}>FICHA DE PRODUÇÃO</Text>
+          <Text style={styles.title}>
+            {isReposicao ? 'FICHA DE PRODUÇÃO — REPOSIÇÃO' : 'FICHA DE PRODUÇÃO'}
+          </Text>
           <Text style={styles.subtitle}>Item ID: {item.id}</Text>
         </View>
 

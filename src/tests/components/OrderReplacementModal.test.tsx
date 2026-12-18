@@ -117,5 +117,47 @@ describe('OrderReplacementModal', () => {
       expect(api.createReplacementOrder).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('permite selecionar subconjunto de itens, definir nova previsão e bloqueia se 0 itens marcados', async () => {
+    const multiItemOrder: OrderWithItems = {
+      ...sampleOrder,
+      id: 90,
+      numero: '0090',
+      items: [
+        { id: 1, order_id: 90, item_name: 'Painel A', descricao: 'Painel A', quantity: 1, unit_price: 50, subtotal: 50, vendedor: 'V1' },
+        { id: 2, order_id: 90, item_name: 'Painel B', descricao: 'Painel B', quantity: 2, unit_price: 60, subtotal: 120, vendedor: 'V1' },
+      ],
+    };
+    act(() => {
+      useModalStore.setState({ replacementDialogOpen: true, orderToReplace: multiItemOrder });
+    });
+
+    render(<OrderReplacementModal />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Erro de costura' }));
+
+    // Desmarcar todos -> deve bloquear envio
+    fireEvent.click(screen.getByRole('button', { name: /desmarcar todos/i }));
+    fireEvent.click(screen.getByRole('button', { name: /cortesia \(valores zerados\)/i }));
+    expect(api.createReplacementOrder).not.toHaveBeenCalled();
+
+    // Selecionar apenas o segundo item (índice 1) e informar previsão de entrega
+    fireEvent.click(screen.getByText(/Painel B/i));
+    fireEvent.change(screen.getByLabelText(/nova previsão de entrega/i), {
+      target: { value: '2026-12-28' },
+    });
+
+    vi.mocked(api.createReplacementOrder).mockResolvedValueOnce({ ...multiItemOrder, id: 91, numero: '0091' });
+    fireEvent.click(screen.getByRole('button', { name: /cortesia \(valores zerados\)/i }));
+
+    await waitFor(() => {
+      expect(api.createReplacementOrder).toHaveBeenCalledWith(90, {
+        zeroValues: true,
+        motivo: 'Erro de costura',
+        data_entrega: '2026-12-28',
+        selectedItemIndices: [1],
+      });
+    });
+  });
 });
 

@@ -50,6 +50,9 @@ export function OrderModalsProvider() {
                     useModalStore.setState({ selectedOrderForView: updatedOrder });
                     updateOrder(updatedOrder);
                 }}
+                onSelectLinkedOrder={(linkedOrder) => {
+                    useModalStore.setState({ selectedOrderForView: linkedOrder });
+                }}
             />
 
             <OrderQuickEditDialog

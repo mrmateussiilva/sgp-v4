@@ -1,5 +1,6 @@
 import { OrderWithItems, OrderItem } from '../types';
 import { formatOrderNumber } from '../utils/formatOrderNumber';
+import { isReplacementOrder } from '../utils/orderReplacement';
 
 export interface ProductionProduct {
     id: number;
@@ -82,7 +83,7 @@ export function groupOrders(orders: OrderWithItems[]): ProductionOrder[] {
             data_envio: order.data_entrega || order.data_entrada || new Date().toISOString().split('T')[0],
             prioridade: order.prioridade || 'Normal',
             forma_envio: order.forma_envio || 'Não especificado',
-            is_reposicao: (order as any).is_reposicao || false,
+            is_reposicao: Boolean((order as any).is_reposicao) || isReplacementOrder(order),
             designer: (order as any).designer,
             vendedor: (order as any).vendedor,
             observacao_pedido: order.observacao || (order as any).observacao_pedido || (order as any).observacoes || undefined,

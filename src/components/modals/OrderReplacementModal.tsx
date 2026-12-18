@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import { useModalStore } from '@/store/useModalStore';
 import { useToast } from '@/hooks/use-toast';
 import { api } from '@/services/api';
@@ -20,14 +21,34 @@ export function OrderReplacementModal() {
     const { replacementDialogOpen, orderToReplace, closeReplacementModal } = useModalStore();
     const { toast } = useToast();
     const [motivo, setMotivo] = useState('');
+    const [dataEntregaPrevista, setDataEntregaPrevista] = useState('');
+    const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
     const [isSubmitting, setIsSubmitting] = useState(false);
+
+    const orderItems = orderToReplace?.items ?? [];
 
     useEffect(() => {
         if (replacementDialogOpen) {
             setMotivo('');
+            setDataEntregaPrevista('');
+            setSelectedIndices((orderToReplace?.items ?? []).map((_, idx) => idx));
             setIsSubmitting(false);
         }
     }, [replacementDialogOpen, orderToReplace?.id]);
+
+    const toggleItemIndex = (idx: number) => {
+        setSelectedIndices((prev) =>
+            prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx].sort((a, b) => a - b)
+        );
+    };
+
+    const toggleSelectAllItems = () => {
+        if (selectedIndices.length === orderItems.length) {
+            setSelectedIndices([]);
+        } else {
+            setSelectedIndices(orderItems.map((_, idx) => idx));
+        }
+    };
 
     const handleReplacementConfirm = async (zeroValues: boolean) => {
         if (!orderToReplace || isSubmitting) return;
@@ -42,6 +63,15 @@ export function OrderReplacementModal() {
             return;
         }
 
+        if (orderItems.length > 0 && selectedIndices.length === 0) {
+            toast({
+                title: 'Selecione os itens',
+                description: 'Marque ao menos um item do pedido para gerar a ficha de reposição.',
+                variant: 'destructive',
+            });
+            return;
+        }
+
         try {
             setIsSubmitting(true);
             closeReplacementModal();
@@ -50,10 +80,24 @@ export function OrderReplacementModal() {
                 description: 'Gerando nova via de produção e registrando vínculo.',
             });
 
-            const newOrder = await api.createReplacementOrder(orderToReplace.id, {
+            const replacementOptions: {
+                zeroValues: boolean;
+                motivo: string;
+                data_entrega?: string;
+                selectedItemIndices?: number[];
+            } = {
                 zeroValues,
                 motivo: trimmedMotivo,
-            });
+            };
+
+            if (dataEntregaPrevista.trim()) {
+                replacementOptions.data_entrega = dataEntregaPrevista.trim();
+            }
+            if (orderItems.length > 0 && selectedIndices.length < orderItems.length) {
+                replacementOptions.selectedItemIndices = selectedIndices;
+            }
+
+            const newOrder = await api.createReplacementOrder(orderToReplace.id, replacementOptions);
 
             toast({
                 title: 'Reposição Gerada',
@@ -120,6 +164,73 @@ export function OrderReplacementModal() {
                             ))}
                         </div>
                     </div>
+
+                    <div className="space-y-1.5 mb-4">
+                        <Label
+                            htmlFor="replacement-data-entrega"
+                            className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                        >
+                            Nova previsão de entrega (opcional)
+                        </Label>
+                        <Input
+                            id="replacement-data-entrega"
+                            type="date"
+                            value={dataEntregaPrevista}
+                            onChange={(e) => setDataEntregaPrevista(e.target.value)}
+                            className="h-9 text-xs"
+                        />
+                    </div>
+
+                    {orderItems.length > 0 && (
+                        <div className="space-y-2 mb-4">
+                            <div className="flex items-center justify-between">
+                                <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                    Itens na reposição ({selectedIndices.length}/{orderItems.length})
+                                </Label>
+                                {orderItems.length > 1 && (
+                                    <button
+                                        type="button"
+                                        onClick={toggleSelectAllItems}
+                                        className="text-[11px] font-semibold text-primary hover:underline"
+                                    >
+                                        {selectedIndices.length === orderItems.length ? 'Desmarcar todos' : 'Marcar todos'}
+                                    </button>
+                                )}
+                            </div>
+                            <div className="max-h-36 overflow-y-auto rounded-xl border border-border/70 bg-background/80 divide-y divide-border/50">
+                                {orderItems.map((item, idx) => {
+                                    const checked = selectedIndices.includes(idx);
+                                    const dims =
+                                        item.largura && item.altura ? ` (${item.largura}x${item.altura}m)` : '';
+                                    const title =
+                                        item.descricao || item.item_name || item.tipo_producao || `Item ${idx + 1}`;
+                                    return (
+                                        <label
+                                            key={`${item.id ?? 'it'}-${idx}`}
+                                            htmlFor={`rep-item-${idx}`}
+                                            className="flex items-center gap-2.5 px-3 py-2 text-xs cursor-pointer hover:bg-muted/40 select-none"
+                                        >
+                                            <Checkbox
+                                                id={`rep-item-${idx}`}
+                                                checked={checked}
+                                                onCheckedChange={() => toggleItemIndex(idx)}
+                                            />
+                                            <span className="flex-1 truncate font-medium">
+                                                {item.quantity ? `${item.quantity}x ` : ''}
+                                                {title}
+                                                {dims}
+                                            </span>
+                                            {item.tecido && (
+                                                <span className="text-[10px] text-muted-foreground shrink-0">
+                                                    {item.tecido}
+                                                </span>
+                                            )}
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
 
                     <div className="grid grid-cols-1 gap-3 py-1">
                         <Button
