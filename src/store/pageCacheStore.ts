@@ -47,13 +47,11 @@ interface PageCacheState {
 }
 
 const getThirtyDaysAgoIso = (): string => {
-  const d = new Date();
-  d.setDate(d.getDate() - 30);
-  return d.toISOString().split('T')[0];
+  return getPastLocalDateString(30);
 };
 
 const getTodayIso = (): string => {
-  return new Date().toISOString().split('T')[0];
+  return getLocalDateString();
 };
 
 const getLocalDateString = (date: Date = new Date()): string => {

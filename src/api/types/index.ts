@@ -109,8 +109,16 @@ export interface MaterialApi {
     tipo: string;
     valor_metro: number;
     estoque_metros: number;
+    estoque_minimo?: number;
     ativo: boolean;
     observacao?: string | null;
+}
+
+export interface MaterialStockSummary {
+    total: number;
+    ativos: number;
+    zerados: number;
+    abaixo_minimo: number;
 }
 
 export interface DesignerApi {
@@ -230,6 +238,7 @@ export interface MaterialPayload {
     tipo: string;
     valor_metro: number;
     estoque_metros: number;
+    estoque_minimo?: number;
     ativo: boolean;
     observacao?: string | null;
 }

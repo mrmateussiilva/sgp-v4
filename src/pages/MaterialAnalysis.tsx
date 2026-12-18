@@ -40,6 +40,7 @@ import { MaterialStatsResponse, RankingItem, MaterialEvolutionResponse } from '@
 import { logger } from '@/utils/logger';
 import { toast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import { getLocalDateString } from '@/hooks/useToday';
 import {
   MaterialConfig,
   MaterialConfigMap,
@@ -112,11 +113,10 @@ export default function MaterialAnalysis() {
     tipoFiltro?: 'material' | 'tipo_producao' | 'todos';
   } | null>(null);
 
-  // Date Presets Handler
+  // Date Presets Handler (usa fuso local para não pular o dia após 21h BRT)
   const handleDatePreset = (preset: MaterialDatePreset) => {
     const now = new Date();
-    const formatISO = (d: Date) => d.toISOString().split('T')[0];
-    const todayStr = formatISO(now);
+    const todayStr = getLocalDateString(now);
 
     switch (preset) {
       case 'today':
@@ -126,28 +126,28 @@ export default function MaterialAnalysis() {
       case '7days': {
         const d = new Date(now);
         d.setDate(d.getDate() - 6);
-        setDataInicio(formatISO(d));
+        setDataInicio(getLocalDateString(d));
         setDataFim(todayStr);
         break;
       }
       case '30days': {
         const d = new Date(now);
         d.setDate(d.getDate() - 29);
-        setDataInicio(formatISO(d));
+        setDataInicio(getLocalDateString(d));
         setDataFim(todayStr);
         break;
       }
       case 'month': {
         const d = new Date(now.getFullYear(), now.getMonth(), 1);
-        setDataInicio(formatISO(d));
+        setDataInicio(getLocalDateString(d));
         setDataFim(todayStr);
         break;
       }
       case 'lastMonth': {
         const firstDay = new Date(now.getFullYear(), now.getMonth() - 1, 1);
         const lastDay = new Date(now.getFullYear(), now.getMonth(), 0);
-        setDataInicio(formatISO(firstDay));
-        setDataFim(formatISO(lastDay));
+        setDataInicio(getLocalDateString(firstDay));
+        setDataFim(getLocalDateString(lastDay));
         break;
       }
     }
@@ -155,24 +155,23 @@ export default function MaterialAnalysis() {
 
   const activePreset = useMemo<MaterialDatePreset>(() => {
     const now = new Date();
-    const formatISO = (d: Date) => d.toISOString().split('T')[0];
-    const todayStr = formatISO(now);
+    const todayStr = getLocalDateString(now);
     if (dataInicio === todayStr && dataFim === todayStr) return 'today';
 
     const d7 = new Date(now);
     d7.setDate(d7.getDate() - 6);
-    if (dataInicio === formatISO(d7) && dataFim === todayStr) return '7days';
+    if (dataInicio === getLocalDateString(d7) && dataFim === todayStr) return '7days';
 
     const d30 = new Date(now);
     d30.setDate(d30.getDate() - 29);
-    if (dataInicio === formatISO(d30) && dataFim === todayStr) return '30days';
+    if (dataInicio === getLocalDateString(d30) && dataFim === todayStr) return '30days';
 
     const dMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    if (dataInicio === formatISO(dMonth) && dataFim === todayStr) return 'month';
+    if (dataInicio === getLocalDateString(dMonth) && dataFim === todayStr) return 'month';
 
     const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
-    if (dataInicio === formatISO(lastMonthStart) && dataFim === formatISO(lastMonthEnd)) return 'lastMonth';
+    if (dataInicio === getLocalDateString(lastMonthStart) && dataFim === getLocalDateString(lastMonthEnd)) return 'lastMonth';
 
     return 'custom';
   }, [dataInicio, dataFim]);

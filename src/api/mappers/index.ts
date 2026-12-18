@@ -278,6 +278,7 @@ export const mapMaterialFromApi = (material: MaterialApi): MaterialEntity => ({
     tipo: material.tipo,
     valor_metro: Number(material.valor_metro ?? 0),
     estoque_metros: Number(material.estoque_metros ?? 0),
+    estoque_minimo: Number(material.estoque_minimo ?? 0),
     ativo: Boolean(material.ativo),
     observacao: material.observacao ?? undefined,
 });
@@ -287,6 +288,7 @@ export const buildMaterialCreatePayload = (payload: MaterialPayload): MaterialPa
     tipo: payload.tipo,
     valor_metro: Number(payload.valor_metro ?? 0),
     estoque_metros: Number(payload.estoque_metros ?? 0),
+    estoque_minimo: Number(payload.estoque_minimo ?? 0),
     ativo: payload.ativo ?? true,
     observacao: normalizeNullableString(payload.observacao),
 });
@@ -304,6 +306,9 @@ export const buildMaterialUpdatePayload = (payload: Partial<MaterialPayload>): R
     }
     if (payload.estoque_metros !== undefined) {
         update.estoque_metros = Number(payload.estoque_metros ?? 0);
+    }
+    if (payload.estoque_minimo !== undefined) {
+        update.estoque_minimo = Number(payload.estoque_minimo ?? 0);
     }
     if (payload.ativo !== undefined) {
         update.ativo = Boolean(payload.ativo);

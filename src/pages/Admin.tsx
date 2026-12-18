@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Package, Palette, Users, Truck, CreditCard, Settings, FileText, Monitor, Zap, Database, Repeat, ShieldCheck } from 'lucide-react';
 import { reposicoesApi } from '@/api/endpoints/reposicoes';
 import { auditApi } from '@/api/endpoints/audit';
+import { resourcesApi } from '@/api/endpoints/resources';
+import type { MaterialStockSummary } from '@/api/types';
 import { AdminStatusBanner } from '@/components/admin/AdminStatusBanner';
 import { AdminModuleSection } from '@/components/admin/AdminModuleSection';
 import { AdminModule } from '@/components/admin/AdminModuleCard';
@@ -9,6 +11,7 @@ import { AdminModule } from '@/components/admin/AdminModuleCard';
 export default function Admin() {
   const [reposicoes, setReposicoes] = useState<{ abertas: number; atrasadas: number } | null>(null);
   const [auditFailures, setAuditFailures] = useState<number | null>(null);
+  const [materialSummary, setMaterialSummary] = useState<MaterialStockSummary | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -24,10 +27,30 @@ export default function Admin() {
         if (active) setAuditFailures(rows.length);
       })
       .catch(() => {});
+    if (typeof resourcesApi?.getMaterialStockSummary === 'function') {
+      resourcesApi
+        .getMaterialStockSummary()
+        .then((summary) => {
+          if (active) setMaterialSummary(summary);
+        })
+        .catch(() => {});
+    }
     return () => {
       active = false;
     };
   }, []);
+
+  const materiaisAlertCount = (materialSummary?.zerados ?? 0) + (materialSummary?.abaixo_minimo ?? 0);
+  const materiaisStats = !materialSummary
+    ? 'Gerenciar'
+    : materiaisAlertCount > 0
+      ? [
+          materialSummary.zerados > 0 ? `${materialSummary.zerados} zerado${materialSummary.zerados > 1 ? 's' : ''}` : null,
+          materialSummary.abaixo_minimo > 0 ? `${materialSummary.abaixo_minimo} baixo${materialSummary.abaixo_minimo > 1 ? 's' : ''}` : null,
+        ]
+          .filter(Boolean)
+          .join(' • ')
+      : `${materialSummary.ativos} ativos`;
 
   const auditStats =
     auditFailures === null
@@ -48,8 +71,8 @@ export default function Admin() {
       icon: Package,
       path: '/dashboard/admin/materiais',
       color: 'text-blue-600',
-      stats: 'Gerenciar',
-      status: 'ok',
+      stats: materiaisStats,
+      status: materiaisAlertCount > 0 ? 'attention' : 'ok',
     },
     {
       title: 'Tipos de Produção',

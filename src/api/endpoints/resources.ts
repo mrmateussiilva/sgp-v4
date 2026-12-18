@@ -3,6 +3,7 @@ import {
     MaterialApi,
     MaterialEntity,
     MaterialPayload,
+    MaterialStockSummary,
     DesignerApi,
     DesignerEntity,
     DesignerPayload,
@@ -207,6 +208,26 @@ export const resourcesApi = {
         await apiClient.delete(`${MATERIAIS_ENDPOINT}/${materialId}`);
         clearMateriaisCache();
         return true;
+    },
+
+    adjustMaterialStock: async (
+        materialId: number,
+        payload: { delta_metros?: number; novo_estoque?: number; motivo?: string }
+    ): Promise<MaterialEntity> => {
+        requireSessionToken();
+        const response = await apiClient.post<MaterialApi>(
+            `${MATERIAIS_ENDPOINT}/${materialId}/ajustar-estoque`,
+            payload
+        );
+        const material = mapMaterialFromApi(response.data);
+        clearMateriaisCache();
+        return material;
+    },
+
+    getMaterialStockSummary: async (): Promise<MaterialStockSummary> => {
+        requireSessionToken();
+        const response = await apiClient.get<MaterialStockSummary>(`${MATERIAIS_ENDPOINT}/resumo-estoque`);
+        return response.data;
     },
 
     getTecidosAtivos: async (): Promise<string[]> => {
