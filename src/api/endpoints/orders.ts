@@ -211,9 +211,10 @@ const fetchOrdersPaginated = async (
 ): Promise<PaginatedOrders> => {
     requireSessionToken();
 
-    const skip = (page - 1) * pageSize;
-    // Busca um item a mais para detectar se há próxima página
-    const limit = pageSize + 1;
+    const safePageSize = Math.min(Math.max(1, Math.trunc(pageSize)), FULL_FETCH_PAGE_SIZE);
+    const skip = (page - 1) * safePageSize;
+    // Busca um item a mais para detectar próxima página sem jamais extrapolar FULL_FETCH_PAGE_SIZE (1000)
+    const limit = Math.min(safePageSize + 1, FULL_FETCH_PAGE_SIZE);
 
     const params: FetchOrdersParams = { skip, limit };
 
@@ -275,9 +276,12 @@ const fetchOrdersPaginated = async (
             });
             const allData = extractOrdersArray(response.data).map(mapPedidoFromApi);
 
-            // Verifica se há mais páginas
-            const hasNextPage = allData.length > pageSize;
-            const paginatedData = hasNextPage ? allData.slice(0, pageSize) : allData;
+            // Verifica se há mais páginas (quando limit === safePageSize no teto de 1000, página cheia indica possível próxima)
+            const hasNextPage =
+                limit > safePageSize
+                    ? allData.length > safePageSize
+                    : allData.length >= safePageSize;
+            const paginatedData = allData.slice(0, safePageSize);
 
             let total: number;
             let totalPages: number;
@@ -285,20 +289,20 @@ const fetchOrdersPaginated = async (
             const rawObj = (response.data && typeof response.data === 'object' && !Array.isArray(response.data)) ? (response.data as Record<string, unknown>) : null;
             if (rawObj && typeof rawObj.total === 'number') {
                 total = rawObj.total;
-                totalPages = Math.max(1, Math.ceil(total / pageSize));
+                totalPages = Math.max(1, Math.ceil(total / safePageSize));
             } else if (!hasNextPage) {
                 total = skip + paginatedData.length;
-                totalPages = Math.max(1, Math.ceil(total / pageSize));
+                totalPages = Math.max(1, Math.ceil(total / safePageSize));
             } else {
-                total = skip + pageSize + pageSize;
-                totalPages = Math.ceil(total / pageSize);
+                total = skip + safePageSize + safePageSize;
+                totalPages = Math.ceil(total / safePageSize);
             }
 
             return {
                 orders: paginatedData,
                 total,
                 page,
-                page_size: pageSize,
+                page_size: safePageSize,
                 total_pages: totalPages,
             };
         } finally {
@@ -768,7 +772,7 @@ export const ordersApi = {
             outros_valores_totem: item.outros_valores_totem,
             composicao_tecidos: item.composicao_tecidos,
             rip_maquina: item.rip_maquina,
-            data_impressao: item.data_impressao,
+            data_impressao: undefined,
             perfil_cor: item.perfil_cor,
             tecido_fornecedor: item.tecido_fornecedor,
         }));
@@ -808,6 +812,8 @@ export const ordersApi = {
             data_entrega?: string;
             zeroValues?: boolean;
             motivo?: string;
+            selectedItemIndices?: number[];
+            selectedItemIds?: number[];
         }
     ): Promise<OrderWithItems> => {
         requireSessionToken();
@@ -817,8 +823,23 @@ export const ordersApi = {
         const trimmedMotivo = (options?.motivo || '').trim()
             || (options?.zeroValues ? 'Reposição cortesia (valores zerados)' : 'Reposição com valores originais');
 
-        // Prepara os itens para o novo pedido (remove IDs)
-        const newItems = original.items.map((item) => ({
+        let sourceItems = original.items;
+        if (Array.isArray(options?.selectedItemIds) && options.selectedItemIds.length > 0) {
+            const idSet = new Set(options.selectedItemIds);
+            const filtered = original.items.filter((it) => idSet.has(it.id));
+            if (filtered.length > 0) {
+                sourceItems = filtered;
+            }
+        } else if (Array.isArray(options?.selectedItemIndices) && options.selectedItemIndices.length > 0) {
+            const idxSet = new Set(options.selectedItemIndices);
+            const filtered = original.items.filter((_, idx) => idxSet.has(idx));
+            if (filtered.length > 0) {
+                sourceItems = filtered;
+            }
+        }
+
+        // Prepara os itens para o novo pedido (remove IDs e limpa data_impressao antiga)
+        const newItems = sourceItems.map((item) => ({
             item_name: item.item_name,
             quantity: item.quantity,
             unit_price: options?.zeroValues ? 0 : item.unit_price,
@@ -868,7 +889,7 @@ export const ordersApi = {
             outros_valores_totem: options?.zeroValues ? '0.00' : item.outros_valores_totem,
             composicao_tecidos: item.composicao_tecidos,
             rip_maquina: item.rip_maquina,
-            data_impressao: item.data_impressao,
+            data_impressao: undefined,
             perfil_cor: item.perfil_cor,
             tecido_fornecedor: item.tecido_fornecedor,
         }));
@@ -934,17 +955,38 @@ export const ordersApi = {
         return response.data;
     },
 
-    batchUpdateStatus: async (orderIds: number[], status: OrderStatus): Promise<{ count: number; status: string }> => {
+    batchUpdateStatus: async (
+        orderIds: number[],
+        status: OrderStatus,
+        options?: { expedicao?: boolean }
+    ): Promise<{ count: number; status: string }> => {
         requireSessionToken();
         const apiStatus = STATUS_MAP[status] || status;
-        const response = await apiClient.post<{ count: number; status: string }>('/pedidos/batch-status', {
+        const payload: Record<string, unknown> = {
             id_pedidos: orderIds,
             status: apiStatus,
-        });
+        };
+        if (typeof options?.expedicao === 'boolean') {
+            payload.expedicao = options.expedicao;
+        }
+        const response = await apiClient.post<{ count: number; status: string }>('/pedidos/batch-status', payload);
 
         // Invalida cache para todos os pedidos afetados
         orderIds.forEach(id => clearOrderCache(id));
 
+        return response.data;
+    },
+
+    /**
+     * Desfaz a expedição de vários pedidos. O servidor restaura etapas, 'pronto' e status
+     * que existiam antes de expedir (estado guardado em pedidos.pre_expedicao).
+     */
+    batchUndoExpedition: async (orderIds: number[]): Promise<{ count: number }> => {
+        requireSessionToken();
+        const response = await apiClient.post<{ count: number }>('/pedidos/batch-desfazer-expedicao', {
+            id_pedidos: orderIds,
+        });
+        orderIds.forEach(id => clearOrderCache(id));
         return response.data;
     },
 

@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { formatDateForDisplay } from '@/utils/date';
 import { getImagePreviewUrl } from '@/utils/imagePreview';
+import { isReplacementOrder } from '@/utils/orderReplacement';
 
 // Miniatura individual de item com carregamento assíncrono e suporte a toque para prévia
 function ExpedicaoItemThumb({
@@ -107,6 +108,8 @@ interface ExpedicaoCardProps {
   onOpenDetails: (order: OrderWithItems) => void;
   onToggleExpedition: (orderId: number, currentStatus: boolean) => Promise<void>;
   isUpdating: boolean;
+  selected?: boolean;
+  onToggleSelect?: (orderId: number) => void;
 }
 
 export default function ExpedicaoCard({
@@ -114,6 +117,8 @@ export default function ExpedicaoCard({
   onOpenDetails,
   onToggleExpedition,
   isUpdating,
+  selected = false,
+  onToggleSelect,
 }: ExpedicaoCardProps) {
   const [expandedItems, setExpandedItems] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -186,13 +191,59 @@ export default function ExpedicaoCard({
     touchStartXRef.current = null;
   };
 
+  // Deslizar para a direita expede (só pedidos prontos); soltar antes do limite cancela
+  const SWIPE_THRESHOLD = 110;
+  const [dragX, setDragX] = useState(0);
+  const swipeStartRef = useRef<{ x: number; y: number; locked: boolean | null } | null>(null);
+  const isReadyToShip = Boolean(order.pronto || order.costura);
+  const canSwipe = !order.expedicao && !isUpdating;
+
+  const handleCardTouchStart = (e: React.TouchEvent) => {
+    if (!canSwipe) return;
+    const t = e.touches[0];
+    swipeStartRef.current = { x: t.clientX, y: t.clientY, locked: null };
+  };
+
+  const handleCardTouchMove = (e: React.TouchEvent) => {
+    const start = swipeStartRef.current;
+    if (!start || !canSwipe) return;
+    const t = e.touches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    // Decide a direção no começo do gesto: rolagem vertical não vira deslize
+    if (start.locked === null && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+      start.locked = Math.abs(dx) > Math.abs(dy) * 1.5;
+    }
+    if (start.locked) {
+      // Pedido não pronto "puxa" só um pouco, para sinalizar que não expede por gesto
+      setDragX(Math.max(0, Math.min(dx, isReadyToShip ? 160 : 40)));
+    }
+  };
+
+  const handleCardTouchEnd = () => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    const shouldExpedite = Boolean(start?.locked) && isReadyToShip && dragX >= SWIPE_THRESHOLD;
+    setDragX(0);
+    if (shouldExpedite) {
+      try {
+        if ('vibrate' in navigator) navigator.vibrate([65]);
+      } catch {
+        // vibração é opcional
+      }
+      void onToggleExpedition(order.id, false);
+    }
+  };
+
   // Feedback Háptico e expedição
   const handleExpeditionWithFeedback = async (e: React.MouseEvent, currentStatus: boolean) => {
     e.stopPropagation();
     if ('vibrate' in navigator) {
       try {
         navigator.vibrate(currentStatus ? [40, 40] : [65]);
-      } catch {}
+      } catch {
+        // vibração é opcional
+      }
     }
     await onToggleExpedition(order.id, currentStatus);
   };
@@ -226,31 +277,39 @@ export default function ExpedicaoCard({
     return 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300';
   };
 
-  const getStatusBadge = (completed: boolean | undefined, label: string) => {
-    return (
-      <span
-        className={`text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5 ${
-          completed
-            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-400'
-            : 'bg-slate-100 text-slate-400 dark:bg-slate-900 dark:text-slate-600'
-        }`}
-      >
-        {label} {completed && <Check className="h-2.5 w-2.5 inline" />}
-      </span>
-    );
-  };
-
   const items = order.items || [];
-  const displayedItems = expandedItems ? items : items.slice(0, 3);
-  const hasMoreItems = items.length > 3;
+  const displayedItems = expandedItems ? items : items.slice(0, 2);
+  const hasMoreItems = items.length > 2;
   const observacaoCritica = isObservacaoCritica(order.observacao);
 
   const activeGalleryItem = previewOpen ? galleryItems[currentImageIndex] || null : null;
 
   return (
     <>
+      <div className="relative h-full">
+      {dragX > 0 && (
+        <div
+          aria-hidden="true"
+          className={`absolute inset-0 rounded-lg flex items-center pl-5 text-sm font-bold ${
+            isReadyToShip ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white'
+          }`}
+        >
+          {isReadyToShip
+            ? dragX >= SWIPE_THRESHOLD
+              ? 'Solte para expedir'
+              : 'Deslize para expedir'
+            : 'Produção em andamento'}
+        </div>
+      )}
       <Card
-        className={`relative overflow-hidden transition-all duration-300 border hover:shadow-md flex flex-col h-full ${
+        onTouchStart={handleCardTouchStart}
+        onTouchMove={handleCardTouchMove}
+        onTouchEnd={handleCardTouchEnd}
+        onTouchCancel={handleCardTouchEnd}
+        style={dragX > 0 ? { transform: `translateX(${dragX}px)`, transition: 'none' } : undefined}
+        className={`relative overflow-hidden transition-all duration-300 border hover:shadow-md flex flex-col h-full touch-pan-y ${
+          selected ? 'ring-2 ring-primary ' : ''
+        }${
           order.expedicao
             ? 'border-emerald-500/50 bg-emerald-50/40 dark:bg-emerald-950/20 opacity-80'
             : isAtrasado()
@@ -275,10 +334,19 @@ export default function ExpedicaoCard({
           }`}
         />
 
-        <CardContent className="p-3.5 sm:p-5 flex-1 flex flex-col space-y-3.5">
+        <CardContent className="p-3.5 sm:p-4 flex-1 flex flex-col space-y-3">
           {/* Header: Pedido # & Badges & Ação Detalhes */}
           <div className="flex items-start justify-between gap-2">
-            <div className="space-y-1 pr-2 min-w-0">
+            {onToggleSelect && (
+              <input
+                type="checkbox"
+                checked={selected}
+                onChange={() => onToggleSelect(order.id)}
+                aria-label={`Selecionar pedido #${order.numero || order.id}`}
+                className="mt-1 h-5 w-5 shrink-0 cursor-pointer accent-emerald-600"
+              />
+            )}
+            <div className="space-y-1 pr-2 min-w-0 flex-1">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">
                 Pedido #{order.numero || order.id}
               </span>
@@ -289,12 +357,15 @@ export default function ExpedicaoCard({
 
             <div className="flex flex-col items-end gap-1.5 shrink-0">
               {/* Badges */}
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                {isReplacementOrder(order) && (
+                  <Badge className="bg-purple-600 hover:bg-purple-700 text-white">Reposição</Badge>
+                )}
                 {order.prioridade === 'ALTA' && (
                   <Badge className={getPriorityBadgeColor()}>Urgente</Badge>
                 )}
                 {isAtrasado() && (
-                  <Badge variant="destructive" className="animate-pulse">
+                  <Badge variant="destructive">
                     Atrasado
                   </Badge>
                 )}
@@ -387,11 +458,11 @@ export default function ExpedicaoCard({
                 {expandedItems ? (
                   <>
                     <ChevronUp className="h-3.5 w-3.5" />
-                    Mostrar menos itens
+                    Mostrar menos
                   </>
                 ) : (
                   <>
-                    <ChevronDown className="h-3.5 w-3.5" />+ {items.length - 3} itens no pedido
+                    <ChevronDown className="h-3.5 w-3.5" />+ {items.length - 2} item(ns)
                   </>
                 )}
               </button>
@@ -409,13 +480,13 @@ export default function ExpedicaoCard({
             >
               <AlertTriangle
                 className={`h-4 w-4 shrink-0 mt-0.5 ${
-                  observacaoCritica ? 'text-amber-600 dark:text-amber-400 animate-pulse' : ''
+                  observacaoCritica ? 'text-amber-600 dark:text-amber-400' : ''
                 }`}
               />
               <div className="flex-1 leading-tight">
                 {observacaoCritica && (
                   <span className="block font-black text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-300 mb-0.5">
-                    Atenção Especial / Envio Conjunto
+                    Atenção
                   </span>
                 )}
                 <span className="whitespace-pre-wrap">{order.observacao}</span>
@@ -423,15 +494,20 @@ export default function ExpedicaoCard({
             </div>
           )}
 
-          {/* Status de produção linear */}
-          <div className="flex flex-wrap gap-1 items-center pt-2 mt-auto pb-1">
-            {getStatusBadge(order.financeiro, 'Fin')}
-            {getStatusBadge(order.conferencia, 'Conf')}
-            {getStatusBadge(order.sublimacao, 'Sub')}
-            {getStatusBadge(order.costura, 'Cost')}
-            {getStatusBadge(order.expedicao, 'Exp')}
-            {getStatusBadge(order.pronto, 'Pronto')}
-          </div>
+          {/* Situação da produção: só o que importa para expedir */}
+          {!order.expedicao && (
+            <div className="pt-1 mt-auto">
+              {order.pronto || order.costura ? (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                  <Check className="h-3.5 w-3.5" /> Pronto para embalar
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 dark:text-amber-400">
+                  <Clock className="h-3.5 w-3.5" /> Produção em andamento
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Ação Principal: Expedir ou Desfazer com botão grande e touch-friendly */}
           <div className="pt-2 border-t border-border/40">
@@ -441,7 +517,7 @@ export default function ExpedicaoCard({
                 size="sm"
                 disabled={isUpdating}
                 onClick={(e) => handleExpeditionWithFeedback(e, true)}
-                className="w-full h-11 font-semibold gap-2 border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-900/50 dark:text-emerald-400 dark:hover:bg-emerald-900/50 transition-colors"
+                className="w-full h-10 font-semibold gap-2 border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-900/50 dark:text-emerald-400 dark:hover:bg-emerald-900/50 transition-colors"
               >
                 <Undo2 className="h-4 w-4" />
                 Desfazer Expedição
@@ -451,15 +527,17 @@ export default function ExpedicaoCard({
                 size="lg"
                 disabled={isUpdating}
                 onClick={(e) => handleExpeditionWithFeedback(e, false)}
-                className="w-full h-14 font-bold text-base sm:text-lg gap-2 shadow-md bg-emerald-600 hover:bg-emerald-700 text-white transition-all active:scale-[0.98] cursor-pointer"
+                aria-label="Expedir pedido"
+                className="w-full h-12 font-bold text-base gap-2 bg-emerald-600 hover:bg-emerald-700 text-white transition-all active:scale-[0.98] cursor-pointer"
               >
-                <Check className="h-6 w-6" />
-                EXPEDIR PEDIDO
+                <Check className="h-5 w-5" />
+                Expedir
               </Button>
             )}
           </div>
         </CardContent>
       </Card>
+      </div>
 
       {/* Modal Lightbox com Galeria e Navegação Swipe / Setas */}
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>

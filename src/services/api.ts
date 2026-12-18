@@ -23,6 +23,7 @@ export const api = {
   getOrdersUpdatedSince: ordersApi.getOrdersUpdatedSince,
   listReposicoes: reposicoesApi.listReposicoes,
   createReposicao: reposicoesApi.createReposicao,
+  getReposicoesPorPedido: reposicoesApi.getPorPedido,
   getBackups: backupsApi.getBackups,
   createManualBackup: backupsApi.createManualBackup,
   listAuditLogs: auditApi.listAuditLogs,
@@ -95,6 +96,7 @@ export const api = {
 
   // Batch operations
   batchUpdateStatus: ordersApi.batchUpdateStatus,
+  batchUndoExpedition: ordersApi.batchUndoExpedition,
 
   // Resources (Production Types)
   getTiposProducaoAtivos: resourcesApi.getTiposProducaoAtivos,

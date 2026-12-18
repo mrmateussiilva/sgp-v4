@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatDateForDisplay, formatTimeHHmm, ensureDateInputValue } from './date';
+import { formatDateForDisplay, formatTimeHHmm, ensureDateInputValue, utcToLocalDateString } from './date';
 
 describe('Date Utilities', () => {
     describe('formatDateForDisplay', () => {
@@ -64,5 +64,23 @@ describe('Date Utilities', () => {
             const dateStr = ensureDateInputValue('2026-04-26T12:00:00.000Z');
             expect(dateStr).toMatch(/^\d{4}-\d{2}-\d{2}$/);
         });
+    });
+});
+
+describe('utcToLocalDateString', () => {
+    it('retorna vazio para valores vazios ou inválidos', () => {
+        expect(utcToLocalDateString(null)).toBe('');
+        expect(utcToLocalDateString('')).toBe('');
+        expect(utcToLocalDateString('abc')).toBe('');
+    });
+
+    it('trata datetime sem fuso como UTC e converte para a data local', () => {
+        const expected = (() => {
+            const d = new Date('2026-12-16T01:30:00Z');
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        })();
+        expect(utcToLocalDateString('2026-12-16T01:30:00')).toBe(expected);
+        expect(utcToLocalDateString('2026-12-16 01:30:00')).toBe(expected);
+        expect(utcToLocalDateString('2026-12-16T01:30:00Z')).toBe(expected);
     });
 });

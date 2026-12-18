@@ -29,6 +29,7 @@ export interface ExpedicaoPageCache {
   dataInicio: string;
   dataFim: string;
   searchQuery: string;
+  formaFilter: string;
   activeTab: ExpedicaoViewTab;
   apenasProntosProducao: boolean;
   ocultarExpedidos: boolean;
@@ -91,6 +92,7 @@ export const usePageCacheStore = create<PageCacheState>((set) => ({
     dataInicio: getPastLocalDateString(60),
     dataFim: getLocalDateString(),
     searchQuery: '',
+    formaFilter: '',
     activeTab: 'todos',
     apenasProntosProducao: false,
     ocultarExpedidos: true,

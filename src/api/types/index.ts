@@ -100,6 +100,7 @@ export interface ApiPedido {
     sublimacao_maquina?: string | null;
     sublimacao_data_impressao?: string | null;
     financeiro_liberado_em?: string | null;
+    data_expedicao?: string | null;
 }
 
 export interface MaterialApi {

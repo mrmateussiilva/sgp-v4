@@ -1,13 +1,24 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { OrderWithItems, OrderStatus } from '../types';
 import { api } from '../services/api';
 import { usePageCacheStore } from '../store/pageCacheStore';
 import { useOrderRefresh } from '../hooks/useRealtimeNotifications';
+import { useToday } from '../hooks/useToday';
+import { useExpedicaoQueue } from '../hooks/useExpedicaoQueue';
+import { isNetworkError } from '../utils/expedicaoQueue';
 import { useToast } from '@/hooks/use-toast';
 import ExpedicaoCard from '../components/ExpedicaoCard';
 import ExpedicaoDrawer from '../components/ExpedicaoDrawer';
 import { Card, CardContent } from '../components/ui/card';
 import { Button } from '../components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Checkbox } from '../components/ui/checkbox';
@@ -16,19 +27,30 @@ import {
   Truck,
   Search,
   CheckCircle2,
-  AlertTriangle,
-  Clock,
   RefreshCw,
   ChevronDown,
   ChevronUp,
-  Package,
   Layers,
-  Sparkles,
   CheckCheck,
-  Camera,
+  WifiOff,
 } from 'lucide-react';
 import { logger } from '@/utils/logger';
-import { BarcodeScannerModal } from '@/components/modals/BarcodeScannerModal';
+import { utcToLocalDateString } from '@/utils/date';
+
+const isCanceledOrder = (order?: OrderWithItems | null): boolean => {
+  if (!order) return true;
+  const raw = String(order.status ?? '').trim().toLowerCase();
+  return order.status === OrderStatus.Cancelado || raw === 'cancelado';
+};
+
+// Pedido já concluído na produção (costura ou marcado como pronto)
+const isReadyToShip = (order: OrderWithItems): boolean => Boolean(order.pronto || order.costura);
+
+const SEM_FORMA_ENVIO = 'SEM FORMA DE ENVIO';
+
+// Chave única de forma de envio: usada nos chips, no filtro e no agrupamento
+const normalizeForma = (order?: OrderWithItems | null): string =>
+  (order?.forma_envio || '').trim().toUpperCase() || SEM_FORMA_ENVIO;
 
 // Helpers para garantir datas locais no fuso do usuário (evita problemas de UTC após 21h)
 const getLocalDateString = (d = new Date()): string => {
@@ -44,14 +66,62 @@ const getPastLocalDateString = (daysAgo: number): string => {
   return getLocalDateString(d);
 };
 
-export type DatePreset = 'fila_hoje' | 'apenas_hoje' | 'semana' | 'todos' | 'customizado';
+const getFutureLocalDateString = (daysAhead: number): string => {
+  const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
+  return getLocalDateString(d);
+};
+
+// Intervalo de datas de entrega já carregado do servidor (vazio = sem limite)
+interface DateRange {
+  start?: string;
+  end?: string;
+}
+
+const rangeCovers = (loaded: DateRange | null, need: DateRange): boolean => {
+  if (!loaded) return false;
+  const startOk = !loaded.start || (!!need.start && loaded.start <= need.start);
+  const endOk = !loaded.end || (!!need.end && loaded.end >= need.end);
+  return startOk && endOk;
+};
+
+const parseRangeKey = (key: string): DateRange | null => {
+  try {
+    const parsed = JSON.parse(key);
+    if (parsed && typeof parsed === 'object' && parsed.v === 2) {
+      return { start: parsed.start, end: parsed.end };
+    }
+  } catch {
+    // chave antiga/inválida: força nova busca
+  }
+  return null;
+};
+
+// Reaproveita os objetos que não mudaram: evita re-render da lista inteira a cada refresh em segundo plano
+const mergeOrders = (prev: OrderWithItems[], next: OrderWithItems[]): OrderWithItems[] => {
+  const prevById = new Map(prev.map((o) => [o.id, o]));
+  let changed = prev.length !== next.length;
+  const merged = next.map((n, i) => {
+    const p = prevById.get(n.id);
+    if (p && JSON.stringify(p) === JSON.stringify(n)) {
+      if (prev[i] !== p) changed = true;
+      return p;
+    }
+    changed = true;
+    return n;
+  });
+  return changed ? merged : prev;
+};
+
+export type DatePreset ='fila_hoje' | 'apenas_hoje' | 'semana' | 'todos' | 'customizado';
 export type ViewTab = 'todos' | 'atrasados' | 'hoje' | 'expedidos';
 
 export default function Expedicao() {
   const refreshTrigger = useOrderRefresh();
   const { toast } = useToast();
 
-  const hojeLocal = useMemo(() => getLocalDateString(), []);
+  // Atualiza sozinho na virada do dia (app aberto de um dia para o outro)
+  const hojeLocal = useToday();
 
   const expedicaoCache = usePageCacheStore((state) => state.expedicaoCache);
   const setExpedicaoCache = usePageCacheStore((state) => state.setExpedicaoCache);
@@ -61,12 +131,14 @@ export default function Expedicao() {
   const [dataInicio, setDataInicio] = useState<string>(() => expedicaoCache.dataInicio);
   const [dataFim, setDataFim] = useState<string>(() => expedicaoCache.dataFim);
   const [searchQuery, setSearchQuery] = useState(() => expedicaoCache.searchQuery);
+  // Teclado numérico no celular para digitar o final do número do pedido
+  const [numericKeyboard, setNumericKeyboard] = useState(false);
+  // Filtro por forma de envio (chips), separado da busca textual
+  const [formaFilter, setFormaFilter] = useState<string>(() => expedicaoCache.formaFilter ?? '');
   
   // Abas e sub-filtros operacionais
   const [activeTab, setActiveTab] = useState<ViewTab>(() => expedicaoCache.activeTab);
   const [apenasProntosProducao, setApenasProntosProducao] = useState(() => expedicaoCache.apenasProntosProducao);
-  const [ocultarExpedidos, setOcultarExpedidos] = useState(() => expedicaoCache.ocultarExpedidos);
-  const [scannerOpen, setScannerOpen] = useState(false);
 
   // Estados dos dados e UI
   const [orders, setOrders] = useState<OrderWithItems[]>(() => expedicaoCache.orders);
@@ -80,18 +152,18 @@ export default function Expedicao() {
       dataInicio,
       dataFim,
       searchQuery,
+      formaFilter,
       activeTab,
       apenasProntosProducao,
-      ocultarExpedidos,
     });
   }, [
     datePreset,
     dataInicio,
     dataFim,
     searchQuery,
+    formaFilter,
     activeTab,
     apenasProntosProducao,
-    ocultarExpedidos,
     setExpedicaoCache,
   ]);
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
@@ -102,6 +174,16 @@ export default function Expedicao() {
   const [selectedOrder, setSelectedOrder] = useState<OrderWithItems | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isConfirmingExpedition, setIsConfirmingExpedition] = useState(false);
+
+  // Seleção múltipla de cards (expedir/desfazer um subconjunto)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+
+  // Confirmação ao expedir grupo com pedidos ainda não prontos na produção
+  const [groupConfirm, setGroupConfirm] = useState<{
+    groupName: string;
+    readyIds: number[];
+    notReadyOrders: OrderWithItems[];
+  } | null>(null);
 
   // Referências para controlar debounce e chamadas estáveis
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -140,44 +222,75 @@ export default function Expedicao() {
     }
   };
 
+  // Faixa que o usuário quer ver (filtro) e faixa que realmente buscamos no servidor.
+  // Presets comuns (fila de hoje / hoje / semana) usam uma janela base única e filtram no cliente,
+  // então alternar entre eles não dispara nova requisição.
+  const needRange = useMemo<DateRange>(
+    () =>
+      datePreset === 'todos'
+        ? {}
+        : { start: dataInicio || undefined, end: dataFim || undefined },
+    [datePreset, dataInicio, dataFim]
+  );
+
+  const fetchRange = useMemo<DateRange>(() => {
+    if (datePreset === 'todos') return {};
+    if (datePreset === 'customizado') return needRange;
+    return { start: getPastLocalDateString(60), end: getFutureLocalDateString(7) };
+  }, [datePreset, needRange]);
+
+  const pendingOpsRef = useRef(0);
+  const loadedRangeRef = useRef<DateRange | null>(parseRangeKey(expedicaoCache.lastQueryKey));
+  const requestSeqRef = useRef(0);
+
   // Carregar pedidos
   const loadOrders = useCallback(
     async (isBackground = false) => {
+      // Com ações ainda guardadas na fila, o servidor não reflete o que já foi feito: não sobrescreve
+      if (pendingOpsRef.current > 0 && isBackground) return;
+
+      // Respostas antigas (de um filtro anterior) nunca sobrescrevem uma busca mais nova
+      const seq = ++requestSeqRef.current;
+
       // Só mostra tela de carregamento cheia se for a primeira vez e ainda não tivermos pedidos
       if (!isBackground && ordersRef.current.length === 0) {
         setLoading(true);
       }
-      setIsRefreshing(true);
+      // Atualizações em segundo plano (WebSocket) são silenciosas: sem barra nem spinner
+      if (!isBackground) setIsRefreshing(true);
 
       try {
-        let start: string | undefined = dataInicio || undefined;
-        let end: string | undefined = dataFim || undefined;
+        const fetchedOrders =
+          typeof api.getOrders === 'function'
+            ? await api.getOrders({
+                data_inicio: fetchRange.start,
+                data_fim: fetchRange.end,
+                date_mode: 'entrega',
+              })
+            : (
+                await api.getOrdersPaginated(
+                  1,
+                  1000,
+                  undefined,
+                  undefined,
+                  fetchRange.start,
+                  fetchRange.end,
+                  undefined,
+                  undefined,
+                  'entrega'
+                )
+              ).orders || [];
+        if (seq !== requestSeqRef.current) return;
 
-        if (datePreset === 'todos') {
-          start = undefined;
-          end = undefined;
-        }
-
-        const response = await api.getOrdersPaginated(
-          1,
-          1000,
-          undefined,
-          undefined,
-          start,
-          end,
-          undefined,
-          undefined,
-          'entrega'
-        );
-
-        const fetchedOrders = response.orders || [];
-        setOrders(fetchedOrders);
+        loadedRangeRef.current = fetchRange;
+        setOrders((prev) => mergeOrders(prev, fetchedOrders));
         setExpedicaoCache({
           orders: fetchedOrders,
-          lastQueryKey: JSON.stringify({ dataInicio, dataFim, datePreset }),
+          lastQueryKey: JSON.stringify({ v: 2, start: fetchRange.start, end: fetchRange.end }),
           lastFetchTime: Date.now(),
         });
       } catch (err) {
+        if (seq !== requestSeqRef.current) return;
         logger.error('Erro ao buscar pedidos para expedição:', err);
         // Só exibe toast de erro se a tela estiver visível e não for background imperceptível
         if (!isBackground) {
@@ -188,12 +301,14 @@ export default function Expedicao() {
           });
         }
       } finally {
-        setLoading(false);
-        setIsRefreshing(false);
-        setIsInitialLoad(false);
+        if (seq === requestSeqRef.current) {
+          setLoading(false);
+          setIsRefreshing(false);
+          setIsInitialLoad(false);
+        }
       }
     },
-    [dataInicio, dataFim, datePreset, setExpedicaoCache, toast]
+    [fetchRange, setExpedicaoCache, toast]
   );
 
   const loadOrdersRef = useRef(loadOrders);
@@ -201,17 +316,92 @@ export default function Expedicao() {
     loadOrdersRef.current = loadOrders;
   }, [loadOrders]);
 
-  // Carregamento inicial e reações a mudanças de filtro de datas (com Stale-While-Revalidate)
+  // Fila offline: ações feitas sem rede ficam guardadas e são reenviadas quando a conexão volta
+  const {
+    pending: pendingOps,
+    isOnline,
+    enqueue: enqueueOffline,
+    flush: flushOffline,
+  } = useExpedicaoQueue((result) => {
+    toast({
+      title: result.dropped > 0 ? 'Fila enviada com avisos' : 'Conexão restabelecida',
+      description:
+        result.dropped > 0
+          ? 'Algumas ações guardadas não puderam ser aplicadas (o pedido pode ter mudado). Confira a lista.'
+          : 'As ações guardadas sem conexão foram enviadas.',
+      variant: result.dropped > 0 ? 'destructive' : 'success',
+    });
+    void loadOrdersRef.current(true);
+  });
+
+  // Marca localmente (otimista) o resultado de uma ação guardada na fila
+  const applyOfflineLocally = (ids: number[], expedir: boolean) => {
+    const idSet = new Set(ids);
+    setOrders((prev) =>
+      prev.map((o) =>
+        idSet.has(o.id)
+          ? expedir
+            ? { ...o, conferencia: true, sublimacao: true, costura: true, expedicao: true, pronto: true, status: OrderStatus.Concluido }
+            : { ...o, expedicao: false }
+          : o
+      )
+    );
+  };
+
+  const queueOffline = (ids: number[], expedir: boolean) => {
+    enqueueOffline(expedir ? 'expedir' : 'desfazer', ids);
+    applyOfflineLocally(ids, expedir);
+    toast({
+      title: 'Sem conexão: ação guardada',
+      description: `${ids.length} pedido(s) ${expedir ? 'serão expedidos' : 'terão a expedição desfeita'} assim que a rede voltar.`,
+      variant: 'success',
+    });
+  };
+
   useEffect(() => {
-    const cache = usePageCacheStore.getState().expedicaoCache;
-    const queryKey = JSON.stringify({ dataInicio, dataFim, datePreset });
-    const isFresh = cache.orders.length > 0 && cache.lastQueryKey === queryKey && Date.now() - cache.lastFetchTime < 15000;
-    if (isFresh) {
+    pendingOpsRef.current = pendingOps;
+  }, [pendingOps]);
+
+  // Virou o dia com a tela aberta: recalcula o período dos presets e atualiza em segundo plano
+  const lastDayRef = useRef(hojeLocal);
+  useEffect(() => {
+    if (lastDayRef.current === hojeLocal) return;
+    lastDayRef.current = hojeLocal;
+    if (datePreset !== 'customizado' && datePreset !== 'todos') {
+      applyDatePreset(datePreset);
+    }
+    loadOrdersRef.current(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hojeLocal]);
+
+  // Presets salvos no cache podem estar com datas de outro dia: recalcula ao abrir a tela
+  useEffect(() => {
+    if (datePreset !== 'customizado' && datePreset !== 'todos') {
+      applyDatePreset(datePreset);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Carregamento inicial (stale-while-revalidate) e mudanças de filtro de datas.
+  // Se o que já está em memória cobre o filtro novo, nada é buscado: o filtro é aplicado no cliente.
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    const isMount = !mountedRef.current;
+    mountedRef.current = true;
+
+    if (rangeCovers(loadedRangeRef.current, needRange)) {
       setLoading(false);
+      if (!isMount) return;
+      const cache = usePageCacheStore.getState().expedicaoCache;
+      const isFresh = cache.orders.length > 0 && Date.now() - cache.lastFetchTime < 15000;
+      if (!isFresh) loadOrders(true);
       return;
     }
-    loadOrders(cache.orders.length > 0 && cache.lastQueryKey === queryKey);
-  }, [loadOrders, dataInicio, dataFim, datePreset]);
+
+    // Período personalizado: espera o usuário terminar de digitar a data
+    const timer = setTimeout(() => loadOrders(false), datePreset === 'customizado' ? 400 : 0);
+    return () => clearTimeout(timer);
+  }, [loadOrders, needRange, datePreset]);
 
   // Escutar evento global de atualização suave (Ctrl+R)
   useEffect(() => {
@@ -224,8 +414,12 @@ export default function Expedicao() {
 
   // Atualizações em tempo real via WebSocket com Debounce inteligente
   // Não recarrega com tela cheia, mantém os dados visíveis e atualiza suavemente
+  const lastRefreshTriggerRef = useRef(refreshTrigger);
   useEffect(() => {
+    // Só recarrega quando chega um evento novo (não logo após abrir a tela)
+    if (refreshTrigger === lastRefreshTriggerRef.current) return;
     if (isInitialLoad) return;
+    lastRefreshTriggerRef.current = refreshTrigger;
 
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
@@ -242,12 +436,30 @@ export default function Expedicao() {
     };
   }, [refreshTrigger, isInitialLoad]);
 
+  // Pedidos dentro do período selecionado (filtro aplicado no cliente sobre o que já foi carregado)
+  const visibleOrders = useMemo(() => {
+    const { start, end } = needRange;
+    if (!start && !end) return orders || [];
+    return (orders || []).filter((o) => {
+      const entrega = o?.data_entrega ? o.data_entrega.split('T')[0].split(' ')[0].trim() : '';
+      if (!entrega) return false;
+      if (start && entrega < start) return false;
+      if (end && entrega > end) return false;
+      return true;
+    });
+  }, [orders, needRange]);
+
+  // Busca com baixa prioridade: digitar não trava a lista
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   // Estatísticas e contadores consolidados
   const stats = useMemo(() => {
     const hojeStr = hojeLocal;
 
     let totalAguardando = 0;
     let expedidosHoje = 0;
+    let expedidosTotal = 0;
+    let totalVisiveis = 0;
     let atrasados = 0;
     let aguardandoHoje = 0;
     let prontosParaEmbalar = 0;
@@ -255,15 +467,14 @@ export default function Expedicao() {
     // Contagem por forma de envio
     const formasEnvioMap: Record<string, number> = {};
 
-    (orders || []).forEach((o) => {
-      if (!o) return;
+    visibleOrders.forEach((o) => {
+      if (!o || isCanceledOrder(o)) return;
       const entrega = o.data_entrega ? o.data_entrega.split('T')[0] : '';
       const isExpedido = !!o.expedicao;
+      totalVisiveis++;
 
       if (isExpedido) {
-        if (entrega === hojeStr) {
-          expedidosHoje++;
-        }
+        expedidosTotal++;
       } else {
         totalAguardando++;
         if (entrega && entrega < hojeStr) {
@@ -273,32 +484,40 @@ export default function Expedicao() {
         }
 
         // Se está concluído na costura ou marcado como pronto geral
-        if (o.pronto || o.costura) {
+        if (isReadyToShip(o)) {
           prontosParaEmbalar++;
         }
 
         // Agrupar formas de envio pendentes
-        const forma = (o.forma_envio || 'Sem Forma').trim().toUpperCase();
+        const forma = normalizeForma(o);
         formasEnvioMap[forma] = (formasEnvioMap[forma] || 0) + 1;
       }
     });
 
+    // "Expedidos hoje" usa a data em que foi expedido (fuso local), sobre tudo o que está carregado,
+    // independente do período de entrega selecionado
+    expedidosHoje = (orders || []).filter(
+      (o) => o && !isCanceledOrder(o) && !!o.expedicao && utcToLocalDateString(o.data_expedicao) === hojeStr
+    ).length;
+
     return {
       totalAguardando,
       expedidosHoje,
+      expedidosTotal,
+      totalVisiveis,
       atrasados,
       aguardandoHoje,
       prontosParaEmbalar,
       formasEnvioMap,
     };
-  }, [orders, hojeLocal]);
+  }, [visibleOrders, orders, hojeLocal]);
 
   // Filtrar e agrupar pedidos
   const groupedOrders = useMemo(() => {
     const hojeStr = hojeLocal;
 
-    const filtered = (orders || []).filter((order) => {
-      if (!order) return false;
+    const filtered = visibleOrders.filter((order) => {
+      if (!order || isCanceledOrder(order)) return false;
       const isExpedido = !!order.expedicao;
       const entrega = order.data_entrega ? order.data_entrega.split('T')[0] : '';
       const isAtrasado = !isExpedido && !!entrega && entrega < hojeStr;
@@ -309,21 +528,34 @@ export default function Expedicao() {
       if (activeTab === 'hoje' && (!isEntregaHoje || isExpedido)) return false;
       if (activeTab === 'expedidos' && !isExpedido) return false;
 
-      // Se a aba for 'todos', respeita o checkbox de ocultar expedidos
-      if (activeTab === 'todos' && ocultarExpedidos && isExpedido) return false;
+      // Aba 'Pendentes' nunca mostra o que já foi expedido
+      if (activeTab === 'todos' && isExpedido) return false;
+
+      // Filtro por forma de envio (chips)
+      if (formaFilter && normalizeForma(order) !== formaFilter) return false;
 
       // Filtro de Prontos na Produção
-      if (apenasProntosProducao && !order.pronto && !order.costura) {
+      if (apenasProntosProducao && !isReadyToShip(order)) {
         return false;
       }
 
       // Busca textual abrangente (cliente, número, cidade, estado, forma de envio)
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim();
+      if (deferredSearchQuery.trim()) {
+        const query = deferredSearchQuery.toLowerCase().trim();
         const clienteName = (order.cliente || order.customer_name || '').toLowerCase();
         const numStr = String(order.numero || order.id || '').toLowerCase();
         const cidade = (order.cidade_cliente || '').toLowerCase();
         const formaEnvio = (order.forma_envio || '').toLowerCase();
+
+        // Só dígitos (ex.: "4" ou "0014"): procura pelo FINAL do número do pedido, como se fala na bancada
+        const onlyDigits = /^#?\d+$/.test(query);
+        if (onlyDigits) {
+          const digits = query.replace('#', '');
+          const numNoZeros = numStr.replace(/^0+(?=\d)/, '');
+          const endsWithNumber =
+            numStr.endsWith(digits) || numNoZeros.endsWith(digits.replace(/^0+(?=\d)/, ''));
+          return endsWithNumber || String(order.id) === digits;
+        }
 
         const matchText =
           clienteName.includes(query) ||
@@ -340,7 +572,7 @@ export default function Expedicao() {
     // Agrupamento por forma de envio
     const groups: Record<string, OrderWithItems[]> = {};
     filtered.forEach((order) => {
-      const envioKey = (order.forma_envio || 'SEM FORMA DE ENVIO').trim().toUpperCase();
+      const envioKey = normalizeForma(order);
       if (!groups[envioKey]) {
         groups[envioKey] = [];
       }
@@ -373,34 +605,48 @@ export default function Expedicao() {
       });
 
     return sortedGroups;
-  }, [orders, searchQuery, ocultarExpedidos, activeTab, apenasProntosProducao, hojeLocal]);
+  }, [visibleOrders, deferredSearchQuery, formaFilter, activeTab, apenasProntosProducao, hojeLocal]);
 
   // Total de pedidos exibidos no momento
   const totalExibidos = useMemo(() => {
     return Object.values(groupedOrders).reduce((acc, list) => acc + list.length, 0);
   }, [groupedOrders]);
 
-  // Ação de Toggle Expedição (Marcar / Desmarcar)
+  // Ação de Toggle Expedição (Marcar / Desmarcar).
+  // O servidor é a fonte da verdade: ao expedir conclui as etapas pendentes e guarda o estado anterior;
+  // ao desfazer, restaura esse estado. O cliente só envia a intenção.
   const handleToggleExpedition = async (orderId: number, currentStatus: boolean, isUndo = false) => {
     setUpdatingOrderId(orderId);
+    const newStatus = !currentStatus;
     try {
-      const order = orders.find((o) => o.id === orderId);
+      const order = ordersRef.current.find((o) => o.id === orderId);
       if (!order) return;
 
-      const newStatus = !currentStatus;
+      // Já sabemos que está offline: guarda na fila sem tentar (evita falsos alarmes de "API fora do ar")
+      if (!navigator.onLine) {
+        queueOffline([orderId], newStatus);
+        return;
+      }
 
-      const updated = await api.updateOrderStatus({
-        id: orderId,
-        conferencia: order.conferencia || false,
-        sublimacao: order.sublimacao || false,
-        costura: order.costura || false,
-        expedicao: newStatus,
-        pronto: newStatus ? true : (order.pronto || false),
-        status: newStatus ? OrderStatus.Concluido : order.status,
-      });
+      const updated = await api.updateOrderStatus(
+        newStatus
+          ? { id: orderId, expedicao: true, pronto: true, status: OrderStatus.Concluido }
+          : { id: orderId, expedicao: false }
+      );
 
-      // Atualização otimista imediata na lista local
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...updated } : o)));
+      // O que o servidor devolveu vence; o estado local só preenche o que faltar na resposta
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                ...(newStatus ? { conferencia: true, sublimacao: true, costura: true } : {}),
+                ...updated,
+                expedicao: updated.expedicao ?? newStatus,
+              }
+            : o
+        )
+      );
 
       if (!isUndo && newStatus) {
         toast({
@@ -422,6 +668,10 @@ export default function Expedicao() {
         });
       }
     } catch (err) {
+      if (isNetworkError(err)) {
+        queueOffline([orderId], newStatus);
+        return;
+      }
       logger.error('Erro ao atualizar expedição:', err);
       toast({
         title: 'Erro',
@@ -433,65 +683,86 @@ export default function Expedicao() {
     }
   };
 
-  // Expedir lote completo de um grupo
-  const handleExpedirGrupo = async (groupName: string, groupOrdersList: OrderWithItems[]) => {
-    const pendentes = groupOrdersList.filter((o) => !o.expedicao);
-    if (pendentes.length === 0) return;
+  // Desfaz a expedição de um lote: o servidor restaura o estado anterior de cada pedido
+  const handleDesfazerGrupo = async (ids: number[]) => {
+    if (!navigator.onLine) {
+      queueOffline(ids, false);
+      return;
+    }
+    try {
+      const { count } = await api.batchUndoExpedition(ids);
+      await loadOrdersRef.current(true);
+      toast({
+        title: 'Expedição desfeita!',
+        description: `${count} pedido(s) voltaram ao estado anterior.`,
+        variant: 'success',
+      });
+    } catch (err) {
+      if (isNetworkError(err)) {
+        queueOffline(ids, false);
+        return;
+      }
+      logger.error('Erro ao desfazer expedição do grupo:', err);
+      toast({
+        title: 'Erro',
+        description: 'Não foi possível desfazer a expedição do grupo.',
+        variant: 'destructive',
+      });
+    }
+  };
 
+  // Expede um conjunto de pedidos em 1 requisição atômica (/pedidos/batch-status)
+  const expedirPedidos = async (groupName: string, ids: number[]) => {
+    if (ids.length === 0) return;
+    if (!navigator.onLine) {
+      queueOffline(ids, true);
+      setSelectedIds(new Set());
+      return;
+    }
     setIsExpeditingGroup(groupName);
     try {
-      const updates = pendentes.map((order) =>
-        api
-          .updateOrderStatus({
-            id: order.id,
-            conferencia: order.conferencia || false,
-            sublimacao: order.sublimacao || false,
-            costura: order.costura || false,
-            expedicao: true,
-            pronto: true,
-            status: OrderStatus.Concluido,
-          })
-          .then((updated) => ({ id: order.id, updated }))
+      await api.batchUpdateStatus(ids, OrderStatus.Concluido, { expedicao: true });
+      const idSet = new Set(ids);
+      setSelectedIds((prev) => new Set([...prev].filter((id) => !idSet.has(id))));
+      if ('vibrate' in navigator) {
+        try {
+          navigator.vibrate([60, 40, 80]);
+        } catch {
+          // vibração é opcional
+        }
+      }
+      setOrders((prev) =>
+        prev.map((o) =>
+          idSet.has(o.id)
+            ? {
+                ...o,
+                conferencia: true,
+                sublimacao: true,
+                costura: true,
+                expedicao: true,
+                pronto: true,
+                status: OrderStatus.Concluido,
+              }
+            : o
+        )
       );
-
-      const results = await Promise.allSettled(updates);
-      const successUpdates: { id: number; updated: Partial<OrderWithItems> }[] = [];
-
-      results.forEach((res) => {
-        if (res.status === 'fulfilled') {
-          successUpdates.push(res.value as { id: number; updated: Partial<OrderWithItems> });
-        }
+      toast({
+        title: 'Grupo expedido!',
+        description: `${ids.length} pedidos expedidos em lote com sucesso.`,
+        variant: 'success',
+        duration: 10000,
+        action: (
+          <ToastAction altText="Desfazer" onClick={() => handleDesfazerGrupo(ids)}>
+            Desfazer
+          </ToastAction>
+        ),
       });
-
-      if (successUpdates.length > 0) {
-        if ('vibrate' in navigator) {
-          try {
-            navigator.vibrate([60, 40, 80]);
-          } catch {}
-        }
-        setOrders((prev) =>
-          prev.map((o) => {
-            const found = successUpdates.find((u) => u.id === o.id);
-            return found ? { ...o, ...found.updated } : o;
-          })
-        );
-
-        toast({
-          title: 'Grupo expedido!',
-          description: `${successUpdates.length} pedidos expedidos com sucesso.`,
-          variant: 'success',
-          duration: 7000,
-        });
-      }
-
-      if (successUpdates.length < pendentes.length) {
-        toast({
-          title: 'Atenção',
-          description: `Apenas ${successUpdates.length} de ${pendentes.length} pedidos foram expedidos.`,
-          variant: 'destructive',
-        });
-      }
     } catch (err) {
+      if (isNetworkError(err)) {
+        queueOffline(ids, true);
+        setSelectedIds(new Set());
+        return;
+      }
       logger.error('Erro ao expedir grupo:', err);
       toast({
         title: 'Erro',
@@ -503,12 +774,66 @@ export default function Expedicao() {
     }
   };
 
+  // Clique em "Expedir Restantes": se houver pedidos que a produção ainda não concluiu,
+  // pede confirmação (expedir força as etapas como concluídas).
+  const handleExpedirGrupo = (groupName: string, groupOrdersList: OrderWithItems[]) => {
+    const pendentes = groupOrdersList.filter((o) => !o.expedicao && !isCanceledOrder(o));
+    if (pendentes.length === 0) return;
+
+    const prontos = pendentes.filter((o) => isReadyToShip(o));
+    if (prontos.length === pendentes.length) {
+      void expedirPedidos(groupName, pendentes.map((o) => o.id));
+      return;
+    }
+    setGroupConfirm({
+      groupName,
+      readyIds: prontos.map((o) => o.id),
+      notReadyOrders: pendentes.filter((o) => !isReadyToShip(o)),
+    });
+  };
+
   const handleConfirmExpeditionFromDrawer = async (orderId: number) => {
     setIsConfirmingExpedition(true);
     await handleToggleExpedition(orderId, false);
     setIsConfirmingExpedition(false);
     setDrawerOpen(false);
   };
+
+  const toggleSelect = useCallback((orderId: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(orderId)) next.delete(orderId);
+      else next.add(orderId);
+      return next;
+    });
+  }, []);
+
+  // Seleciona (ou limpa) todos os pedidos do grupo
+  const toggleSelectGroup = (list: OrderWithItems[]) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      const allSelected = list.length > 0 && list.every((o) => next.has(o.id));
+      list.forEach((o) => (allSelected ? next.delete(o.id) : next.add(o.id)));
+      return next;
+    });
+  };
+
+  // Só mantém na seleção o que ainda existe na lista carregada
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const existing = new Set(orders.map((o) => o.id));
+      const next = new Set([...prev].filter((id) => existing.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [orders]);
+
+  const selectedOrders = useMemo(
+    () => orders.filter((o) => selectedIds.has(o.id) && !isCanceledOrder(o)),
+    [orders, selectedIds]
+  );
+  const selectedPending = selectedOrders.filter((o) => !o.expedicao);
+  const selectedExpedited = selectedOrders.filter((o) => o.expedicao);
 
   const handleOpenDetails = (order: OrderWithItems) => {
     setSelectedOrder(order);
@@ -531,23 +856,36 @@ export default function Expedicao() {
         </div>
       )}
 
+      {/* Aviso de conexão / ações guardadas */}
+      {(!isOnline || pendingOps > 0) && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 px-4 py-2.5 text-sm font-semibold text-amber-900 dark:text-amber-200"
+        >
+          <span className="flex items-center gap-2">
+            <WifiOff className="h-4 w-4 shrink-0" />
+            {!isOnline ? 'Sem conexão. ' : 'Conexão instável. '}
+            {pendingOps > 0
+              ? `${pendingOps} ação(ões) aguardando envio.`
+              : 'As ações serão guardadas e enviadas quando a rede voltar.'}
+          </span>
+          {pendingOps > 0 && isOnline && (
+            <Button size="sm" variant="outline" onClick={() => void flushOffline()} className="h-8">
+              Enviar agora
+            </Button>
+          )}
+        </div>
+      )}
+
       {/* Header da Página */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-foreground flex items-center gap-2">
-            <Truck className="h-8 w-8 text-primary" />
+          <h1 className="text-2xl font-extrabold tracking-tight text-foreground flex items-center gap-2">
+            <Truck className="h-7 w-7 text-primary" />
             Expedição
           </h1>
-          <p className="text-muted-foreground text-sm flex flex-wrap items-center gap-2">
-            Conferência, empacotamento e despacho logístico
-            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
-              {totalExibidos} na fila
-            </span>
-            {datePreset === 'fila_hoje' && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full">
-                <Sparkles className="h-3 w-3" /> Fila do Dia (Hoje + Atrasados)
-              </span>
-            )}
+          <p className="text-muted-foreground text-sm">
+            {totalExibidos} pedido(s) na lista · {stats.expedidosHoje} expedido(s) hoje
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -556,7 +894,7 @@ export default function Expedicao() {
             size="sm"
             onClick={() => loadOrders(false)}
             disabled={isRefreshing}
-            className="h-10 px-4 font-semibold text-xs gap-2"
+            className="h-10 px-4 font-semibold text-sm gap-2"
           >
             <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin text-primary' : ''}`} />
             {isRefreshing ? 'Atualizando...' : 'Atualizar'}
@@ -564,112 +902,120 @@ export default function Expedicao() {
         </div>
       </div>
 
-      {/* Cards de Resumo Interativos (clicar filtra direto para o lote) */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-        {/* Atrasados - Urgência Máxima */}
-        <Card
-          onClick={() => {
-            setActiveTab('atrasados');
-            setOcultarExpedidos(true);
-          }}
-          className={`cursor-pointer transition-all duration-200 border ${
-            activeTab === 'atrasados'
-              ? 'ring-2 ring-rose-500 shadow-md bg-rose-500/15 border-rose-500'
-              : 'bg-gradient-to-br from-rose-500/10 to-rose-500/5 border-rose-500/20 hover:border-rose-500/50'
-          }`}
-        >
-          <CardContent className="p-3.5 sm:p-4 flex items-center gap-3">
-            <div className="p-2.5 sm:p-3 rounded-lg bg-rose-500/20 text-rose-600 dark:text-rose-400 shrink-0">
-              <AlertTriangle className={`h-5 w-5 sm:h-6 sm:w-6 ${stats.atrasados > 0 ? 'animate-bounce' : ''}`} />
-            </div>
-            <div>
-              <span className="text-[10px] uppercase font-bold text-muted-foreground block">
-                Atrasados Pendentes
-              </span>
-              <span className="text-xl sm:text-2xl font-black text-rose-600 dark:text-rose-400">
-                {stats.atrasados}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
+      {/* Busca, leitor e período */}
+      <div className="flex flex-col sm:flex-row gap-2">
+        <div className="relative flex-1">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
+          <Input
+            id="searchQuery"
+            placeholder="Nº do pedido, cliente ou cidade"
+            inputMode={numericKeyboard ? 'numeric' : 'search'}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-11 pr-9 h-12 text-base rounded-xl"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Limpar busca"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground font-bold p-1"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant={numericKeyboard ? 'secondary' : 'outline'}
+            aria-pressed={numericKeyboard}
+            onClick={() => setNumericKeyboard((v) => !v)}
+            className="h-12 px-4 rounded-xl font-bold"
+            title="Alternar teclado numérico para buscar pelo número do pedido"
+          >
+            {numericKeyboard ? 'abc' : '123'}
+          </Button>
+          <select
+            aria-label="Período de entrega"
+            value={datePreset}
+            onChange={(e) => applyDatePreset(e.target.value as DatePreset)}
+            className="h-12 rounded-xl border border-input bg-background px-3 text-sm font-semibold"
+          >
+            <option value="fila_hoje">Hoje e atrasados</option>
+            <option value="apenas_hoje">Só hoje</option>
+            <option value="semana">Esta semana</option>
+            <option value="todos">Todos os períodos</option>
+            <option value="customizado">Escolher datas…</option>
+          </select>
+        </div>
+      </div>
 
-        {/* Entrega Hoje */}
-        <Card
-          onClick={() => {
-            setActiveTab('hoje');
-            setOcultarExpedidos(true);
-          }}
-          className={`cursor-pointer transition-all duration-200 border ${
-            activeTab === 'hoje'
-              ? 'ring-2 ring-blue-500 shadow-md bg-blue-500/15 border-blue-500'
-              : 'bg-gradient-to-br from-blue-500/10 to-blue-500/5 border-blue-500/20 hover:border-blue-500/50'
-          }`}
-        >
-          <CardContent className="p-3.5 sm:p-4 flex items-center gap-3">
-            <div className="p-2.5 sm:p-3 rounded-lg bg-blue-500/20 text-blue-600 dark:text-blue-400 shrink-0">
-              <Clock className="h-5 w-5 sm:h-6 sm:w-6" />
-            </div>
-            <div>
-              <span className="text-[10px] uppercase font-bold text-muted-foreground block">
-                Para Hoje
-              </span>
-              <span className="text-xl sm:text-2xl font-black text-foreground">
-                {stats.aguardandoHoje}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
+      {datePreset === 'customizado' && (
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1">
+            <Label htmlFor="dataInicio" className="text-xs font-semibold text-muted-foreground">
+              De
+            </Label>
+            <Input
+              id="dataInicio"
+              type="date"
+              value={dataInicio}
+              onChange={(e) => setDataInicio(e.target.value)}
+              className="h-10 min-w-[140px]"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="dataFim" className="text-xs font-semibold text-muted-foreground">
+              Até
+            </Label>
+            <Input
+              id="dataFim"
+              type="date"
+              value={dataFim}
+              onChange={(e) => setDataFim(e.target.value)}
+              className="h-10 min-w-[140px]"
+            />
+          </div>
+        </div>
+      )}
 
-        {/* Total da Fila */}
-        <Card
-          onClick={() => setActiveTab('todos')}
-          className={`cursor-pointer transition-all duration-200 border ${
-            activeTab === 'todos'
-              ? 'ring-2 ring-amber-500 shadow-md bg-amber-500/15 border-amber-500'
-              : 'bg-gradient-to-br from-amber-500/10 to-amber-500/5 border-amber-500/20 hover:border-amber-500/50'
-          }`}
-        >
-          <CardContent className="p-3.5 sm:p-4 flex items-center gap-3">
-            <div className="p-2.5 sm:p-3 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
-              <Package className="h-5 w-5 sm:h-6 sm:w-6" />
-            </div>
-            <div>
-              <span className="text-[10px] uppercase font-bold text-muted-foreground block">
-                Total Aguardando
-              </span>
-              <span className="text-xl sm:text-2xl font-black text-foreground">
-                {stats.totalAguardando}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
+      {/* Abas: único resumo da fila */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1" role="tablist">
+          {(
+            [
+              { id: 'todos', label: 'Pendentes', count: stats.totalAguardando, active: 'bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900', idle: 'bg-muted/60 text-muted-foreground hover:bg-muted' },
+              { id: 'atrasados', label: 'Atrasados', count: stats.atrasados, active: 'bg-rose-600 text-white', idle: 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 hover:bg-rose-100' },
+              { id: 'hoje', label: 'Hoje', count: stats.aguardandoHoje, active: 'bg-blue-600 text-white', idle: 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 hover:bg-blue-100' },
+              { id: 'expedidos', label: 'Expedidos', count: stats.expedidosTotal, active: 'bg-emerald-600 text-white', idle: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-4 h-10 rounded-lg text-sm font-bold whitespace-nowrap transition-colors ${
+                activeTab === tab.id ? tab.active : tab.idle
+              }`}
+            >
+              {tab.label} ({tab.count})
+            </button>
+          ))}
+        </div>
 
-        {/* Expedidos Hoje */}
-        <Card
-          onClick={() => {
-            setActiveTab('expedidos');
-            setOcultarExpedidos(false);
-          }}
-          className={`cursor-pointer transition-all duration-200 border ${
-            activeTab === 'expedidos'
-              ? 'ring-2 ring-emerald-500 shadow-md bg-emerald-500/15 border-emerald-500'
-              : 'bg-gradient-to-br from-emerald-500/10 to-emerald-500/5 border-emerald-500/20 hover:border-emerald-500/50'
-          }`}
-        >
-          <CardContent className="p-3.5 sm:p-4 flex items-center gap-3">
-            <div className="p-2.5 sm:p-3 rounded-lg bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 shrink-0">
-              <CheckCircle2 className="h-5 w-5 sm:h-6 sm:w-6" />
-            </div>
-            <div>
-              <span className="text-[10px] uppercase font-bold text-muted-foreground block">
-                Expedidos Hoje
-              </span>
-              <span className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400">
-                {stats.expedidosHoje}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
+        <div className="flex items-center gap-2 px-3 h-10 rounded-lg border bg-background">
+          <Checkbox
+            id="apenasProntosProducao"
+            checked={apenasProntosProducao}
+            onCheckedChange={(checked) => setApenasProntosProducao(checked === true)}
+            className="w-4 h-4"
+          />
+          <Label htmlFor="apenasProntosProducao" className="text-sm font-semibold cursor-pointer select-none">
+            Só prontos ({stats.prontosParaEmbalar})
+          </Label>
+        </div>
       </div>
 
       {/* Resumo por Formas de Envio (Chips de conferência rápida) */}
@@ -681,9 +1027,9 @@ export default function Expedicao() {
           {Object.entries(stats.formasEnvioMap).map(([forma, qtd]) => (
             <button
               key={forma}
-              onClick={() => setSearchQuery(forma === searchQuery ? '' : forma)}
+              onClick={() => setFormaFilter(forma === formaFilter ? '' : forma)}
               className={`px-2.5 py-1 rounded-lg border font-semibold shrink-0 transition-all ${
-                searchQuery.toUpperCase() === forma
+                formaFilter === forma
                   ? 'bg-primary text-primary-foreground border-primary shadow-sm'
                   : 'bg-muted/50 hover:bg-muted text-foreground border-border/70'
               }`}
@@ -691,9 +1037,9 @@ export default function Expedicao() {
               {forma}: <span className="font-extrabold">{qtd}</span>
             </button>
           ))}
-          {searchQuery && (
+          {formaFilter && (
             <button
-              onClick={() => setSearchQuery('')}
+              onClick={() => setFormaFilter('')}
               className="text-[11px] text-muted-foreground hover:text-foreground underline px-1"
             >
               Limpar filtro
@@ -702,241 +1048,8 @@ export default function Expedicao() {
         </div>
       )}
 
-      {/* Controles de Busca e Filtro */}
-      <Card className="border border-border/80 shadow-sm">
-        <CardContent className="p-4 flex flex-col gap-4">
-          <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-            {/* Campo de Busca com Botão de Leitor de Código de Barras */}
-            <div className="flex-1 flex items-center gap-2">
-              <div className="relative flex-1">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-                <Input
-                  id="searchQuery"
-                  placeholder="Buscar cliente, cidade, número..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-11 pr-9 h-12 text-sm sm:text-base bg-muted/30 shadow-inner rounded-xl border-border focus-visible:ring-emerald-500"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground hover:text-foreground font-bold p-1"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
-
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setScannerOpen(true)}
-                className="h-12 px-3.5 rounded-xl border-border/80 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 flex items-center gap-1.5 shrink-0 transition-transform active:scale-95 cursor-pointer shadow-xs"
-                title="Escanear código de barras ou QR Code da ficha impressa"
-              >
-                <Camera className="h-5 w-5 text-primary" />
-                <span className="hidden sm:inline text-xs font-bold">Escanear</span>
-              </Button>
-            </div>
-
-            {/* Presets de Data da Busca */}
-            <div className="flex flex-wrap items-center gap-1 bg-muted p-1 rounded-xl border shrink-0">
-              <Button
-                variant={datePreset === 'fila_hoje' ? 'secondary' : 'ghost'}
-                size="sm"
-                onClick={() => applyDatePreset('fila_hoje')}
-                className={`h-10 px-3 text-xs font-bold rounded-lg ${
-                  datePreset === 'fila_hoje'
-                    ? 'bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-sm'
-                    : 'text-muted-foreground'
-                }`}
-                title="Tudo para enviar hoje (inclui atrasados pendentes)"
-              >
-                Fila de Hoje
-              </Button>
-
-              <Button
-                variant={datePreset === 'apenas_hoje' ? 'secondary' : 'ghost'}
-                size="sm"
-                onClick={() => applyDatePreset('apenas_hoje')}
-                className={`h-10 px-3 text-xs font-bold rounded-lg ${
-                  datePreset === 'apenas_hoje' ? 'bg-white dark:bg-slate-800 shadow-sm' : 'text-muted-foreground'
-                }`}
-              >
-                Apenas Hoje
-              </Button>
-
-              <Button
-                variant={datePreset === 'semana' ? 'secondary' : 'ghost'}
-                size="sm"
-                onClick={() => applyDatePreset('semana')}
-                className={`h-10 px-3 text-xs font-bold rounded-lg ${
-                  datePreset === 'semana' ? 'bg-white dark:bg-slate-800 shadow-sm' : 'text-muted-foreground'
-                }`}
-              >
-                Semana
-              </Button>
-
-              <Button
-                variant={datePreset === 'todos' ? 'secondary' : 'ghost'}
-                size="sm"
-                onClick={() => applyDatePreset('todos')}
-                className={`h-10 px-3 text-xs font-bold rounded-lg ${
-                  datePreset === 'todos' ? 'bg-white dark:bg-slate-800 shadow-sm' : 'text-muted-foreground'
-                }`}
-              >
-                Todos
-              </Button>
-
-              <Button
-                variant={datePreset === 'customizado' ? 'secondary' : 'ghost'}
-                size="sm"
-                onClick={() => applyDatePreset('customizado')}
-                className={`h-10 px-3 text-xs font-bold rounded-lg ${
-                  datePreset === 'customizado' ? 'bg-white dark:bg-slate-800 shadow-sm' : 'text-muted-foreground'
-                }`}
-              >
-                Período
-              </Button>
-            </div>
-          </div>
-
-          {/* Abas e Toggles de Visualização Rápida */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border/50">
-            {/* Abas Rápidas */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              <button
-                onClick={() => setActiveTab('todos')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  activeTab === 'todos'
-                    ? 'bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 shadow-sm'
-                    : 'bg-muted/60 text-muted-foreground hover:bg-muted'
-                }`}
-              >
-                Todos ({orders.length})
-              </button>
-
-              <button
-                onClick={() => {
-                  setActiveTab('atrasados');
-                  setOcultarExpedidos(true);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  activeTab === 'atrasados'
-                    ? 'bg-rose-600 text-white shadow-sm'
-                    : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 hover:bg-rose-100'
-                }`}
-              >
-                <AlertTriangle className="h-3.5 w-3.5" />
-                Atrasados ({stats.atrasados})
-              </button>
-
-              <button
-                onClick={() => {
-                  setActiveTab('hoje');
-                  setOcultarExpedidos(true);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  activeTab === 'hoje'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 hover:bg-blue-100'
-                }`}
-              >
-                <Clock className="h-3.5 w-3.5" />
-                Hoje ({stats.aguardandoHoje})
-              </button>
-
-              <button
-                onClick={() => {
-                  setActiveTab('expedidos');
-                  setOcultarExpedidos(false);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  activeTab === 'expedidos'
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100'
-                }`}
-              >
-                <CheckCheck className="h-3.5 w-3.5" />
-                Expedidos ({stats.expedidosHoje})
-              </button>
-            </div>
-
-            {/* Toggles da Direita */}
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Filtro: Apenas Prontos para Embalar */}
-              <div
-                className={`flex items-center gap-2 px-3 h-10 rounded-xl border transition-colors ${
-                  apenasProntosProducao
-                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-900 border-border text-foreground'
-                }`}
-              >
-                <Checkbox
-                  id="apenasProntosProducao"
-                  checked={apenasProntosProducao}
-                  onCheckedChange={(checked) => setApenasProntosProducao(checked === true)}
-                  className="w-4 h-4"
-                />
-                <Label htmlFor="apenasProntosProducao" className="text-xs font-semibold cursor-pointer select-none">
-                  Apenas Prontos ({stats.prontosParaEmbalar})
-                </Label>
-              </div>
-
-              {/* Ocultar Expedidos */}
-              {activeTab === 'todos' && (
-                <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-900 px-3 h-10 rounded-xl border">
-                  <Checkbox
-                    id="ocultarExpedidos"
-                    checked={ocultarExpedidos}
-                    onCheckedChange={(checked) => setOcultarExpedidos(checked === true)}
-                    className="w-4 h-4"
-                  />
-                  <Label htmlFor="ocultarExpedidos" className="text-xs font-semibold cursor-pointer">
-                    Ocultar Expedidos
-                  </Label>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Filtros Customizados de Data (aparecem se preset for 'customizado') */}
-          {datePreset === 'customizado' && (
-            <div className="pt-3 border-t animate-in fade-in slide-in-from-top-2 duration-200">
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="space-y-1">
-                  <Label htmlFor="dataInicio" className="text-[10px] font-bold text-muted-foreground uppercase">
-                    Data Início
-                  </Label>
-                  <Input
-                    id="dataInicio"
-                    type="date"
-                    value={dataInicio}
-                    onChange={(e) => setDataInicio(e.target.value)}
-                    className="h-9 text-xs min-w-[130px]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="dataFim" className="text-[10px] font-bold text-muted-foreground uppercase">
-                    Data Fim
-                  </Label>
-                  <Input
-                    id="dataFim"
-                    type="date"
-                    value={dataFim}
-                    onChange={(e) => setDataFim(e.target.value)}
-                    className="h-9 text-xs min-w-[130px]"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
       {/* Listagem de Grupos */}
-      <div className="space-y-6 pb-20">
+      <div className={`space-y-6 ${selectedIds.size > 0 ? "pb-44" : "pb-24"} sm:pb-20`}>
         {loading && orders.length === 0 ? (
           <div className="py-20 text-center space-y-4">
             <RefreshCw className="h-8 w-8 animate-spin text-primary mx-auto" />
@@ -953,12 +1066,12 @@ export default function Expedicao() {
                   : activeTab === 'hoje'
                   ? 'Não há pedidos pendentes com data de entrega para hoje.'
                   : activeTab === 'expedidos'
-                  ? 'Nenhum pedido foi expedido hoje até o momento.'
-                  : 'Nenhum pedido encontrado para os filtros selecionados.'}
+                  ? 'Nenhum pedido expedido no período selecionado.'
+                  : 'Nenhum pedido pendente para os filtros selecionados.'}
               </p>
               {activeTab !== 'todos' && (
-                <Button variant="outline" size="sm" onClick={() => setActiveTab('todos')} className="mt-2 text-xs font-semibold">
-                  Ver Todos os Pedidos
+                <Button variant="outline" size="sm" onClick={() => setActiveTab('todos')} className="mt-2 text-sm font-semibold">
+                  Ver pendentes
                 </Button>
               )}
             </CardContent>
@@ -967,8 +1080,6 @@ export default function Expedicao() {
           Object.entries(groupedOrders).map(([groupName, list]) => {
             const isCollapsed = collapsedGroups[groupName] || false;
             const pendentesGrupo = list.filter((o) => !o.expedicao).length;
-            const expedidosGrupo = list.length - pendentesGrupo;
-            const progresso = list.length > 0 ? (expedidosGrupo / list.length) * 100 : 0;
 
             return (
               <div
@@ -991,26 +1102,27 @@ export default function Expedicao() {
                       <h3 className="text-lg font-black text-foreground group-hover:text-primary transition-colors tracking-tight flex items-center gap-2">
                         {groupName}
                         <span className="text-xs font-semibold text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
-                          {list.length} itens
+                          {list.length}
                         </span>
                       </h3>
 
-                      {/* Barra de Progresso do Grupo */}
-                      <div className="flex items-center gap-2 mt-1">
-                        <div className="w-24 h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-emerald-500 transition-all duration-500"
-                            style={{ width: `${progresso}%` }}
-                          />
-                        </div>
-                        <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">
-                          {expedidosGrupo} de {list.length} expedidos
-                        </span>
-                      </div>
+                      <span className="text-xs text-muted-foreground font-semibold mt-0.5">
+                        {pendentesGrupo > 0 ? `${pendentesGrupo} para expedir` : 'Tudo expedido'}
+                      </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 w-full sm:w-auto pl-8 sm:pl-0">
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto pl-8 sm:pl-0">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => toggleSelectGroup(list)}
+                      className="h-10 px-3 gap-1.5 text-xs font-semibold shrink-0"
+                      title={`Selecionar todos de ${groupName}`}
+                    >
+                      <CheckCheck className="h-4 w-4" />
+                      {list.every((o) => selectedIds.has(o.id)) ? 'Limpar seleção' : 'Selecionar'}
+                    </Button>
                     {pendentesGrupo > 0 && (
                       <Button
                         size="sm"
@@ -1023,7 +1135,7 @@ export default function Expedicao() {
                         ) : (
                           <CheckCircle2 className="h-4 w-4" />
                         )}
-                        Expedir Restantes ({pendentesGrupo})
+                        Expedir todos ({pendentesGrupo})
                       </Button>
                     )}
                   </div>
@@ -1039,6 +1151,8 @@ export default function Expedicao() {
                         onOpenDetails={handleOpenDetails}
                         onToggleExpedition={handleToggleExpedition}
                         isUpdating={updatingOrderId === order.id}
+                        selected={selectedIds.has(order.id)}
+                        onToggleSelect={toggleSelect}
                       />
                     ))}
                   </div>
@@ -1048,6 +1162,45 @@ export default function Expedicao() {
           })
         )}
       </div>
+
+      {/* Barra de ações da seleção */}
+      {selectedIds.size > 0 && (
+        <div
+          role="toolbar"
+          aria-label="Ações da seleção"
+          className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] sm:bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-1.5rem)] sm:w-auto justify-center flex flex-wrap items-center gap-2 rounded-2xl border bg-background/95 backdrop-blur px-4 py-3 shadow-xl"
+        >
+          <span className="text-sm font-bold">{selectedIds.size} selecionado(s)</span>
+          {selectedPending.length > 0 && (
+            <Button
+              size="sm"
+              disabled={isExpeditingGroup !== null}
+              onClick={() => handleExpedirGrupo('SELEÇÃO', selectedPending)}
+              className="h-9 gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              Expedir selecionados ({selectedPending.length})
+            </Button>
+          )}
+          {selectedExpedited.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                const ids = selectedExpedited.map((o) => o.id);
+                await handleDesfazerGrupo(ids);
+                setSelectedIds(new Set());
+              }}
+              className="h-9 font-semibold"
+            >
+              Desfazer expedição ({selectedExpedited.length})
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())} className="h-9">
+            Limpar
+          </Button>
+        </div>
+      )}
 
       {/* Drawer de Detalhes e Conferência */}
       <ExpedicaoDrawer
@@ -1061,21 +1214,53 @@ export default function Expedicao() {
         isConfirming={isConfirmingExpedition}
       />
 
-      {/* Modal Leitor de Código de Barras / QR Code */}
-      <BarcodeScannerModal
-        isOpen={scannerOpen}
-        onClose={() => setScannerOpen(false)}
-        onScanSuccess={(code) => {
-          setScannerOpen(false);
-          // Remove prefixos como '#' ou zeros à esquerda se necessário, mas busca direta pelo código
-          setSearchQuery(code);
-          toast({
-            title: 'Código escaneado!',
-            description: `Buscando pedido: ${code}`,
-            variant: 'success',
-          });
-        }}
-      />
+      {/* Confirmação: expedir grupo com pedidos ainda não prontos */}
+      <Dialog open={!!groupConfirm} onOpenChange={(open) => !open && setGroupConfirm(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Há pedidos que ainda não estão prontos</DialogTitle>
+            <DialogDescription>
+              {groupConfirm?.notReadyOrders.length} pedido(s) de {groupConfirm?.groupName} não concluíram a
+              produção. Expedir marca conferência, sublimação e costura como concluídas.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-40 overflow-y-auto text-sm space-y-1">
+            {groupConfirm?.notReadyOrders.map((o) => (
+              <li key={o.id}>
+                #{o.numero || o.id} — {o.cliente || o.customer_name || '-'}
+              </li>
+            ))}
+          </ul>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button variant="outline" onClick={() => setGroupConfirm(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!groupConfirm || groupConfirm.readyIds.length === 0}
+              onClick={() => {
+                if (!groupConfirm) return;
+                const { groupName, readyIds } = groupConfirm;
+                setGroupConfirm(null);
+                void expedirPedidos(groupName, readyIds);
+              }}
+            >
+              Expedir só os prontos ({groupConfirm?.readyIds.length ?? 0})
+            </Button>
+            <Button
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              onClick={() => {
+                if (!groupConfirm) return;
+                const { groupName, readyIds, notReadyOrders } = groupConfirm;
+                setGroupConfirm(null);
+                void expedirPedidos(groupName, [...readyIds, ...notReadyOrders.map((o) => o.id)]);
+              }}
+            >
+              Expedir todos ({(groupConfirm?.readyIds.length ?? 0) + (groupConfirm?.notReadyOrders.length ?? 0)})
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

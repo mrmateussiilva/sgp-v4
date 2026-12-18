@@ -138,10 +138,54 @@ describe('ExpedicaoCard Component', () => {
     );
 
     expect(screen.queryByText('Item 4 Extra')).not.toBeInTheDocument();
-    const expandBtn = screen.getByRole('button', { name: /\+ 1 itens no pedido/i });
+    const expandBtn = screen.getByRole('button', { name: /\+ 2 item\(ns\)/i });
     fireEvent.click(expandBtn);
 
     expect(screen.getByText('Item 4 Extra')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Mostrar menos itens/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Mostrar menos/i })).toBeInTheDocument();
+  });
+
+  describe('deslizar para expedir', () => {
+    const swipe = (el: HTMLElement, dx: number, dy = 0) => {
+      fireEvent.touchStart(el, { touches: [{ clientX: 0, clientY: 0 }] });
+      fireEvent.touchMove(el, { touches: [{ clientX: dx, clientY: dy }] });
+      fireEvent.touchEnd(el);
+    };
+    const renderCard = (order: OrderWithItems, onToggle = vi.fn()) => {
+      render(
+        <ExpedicaoCard order={order} onOpenDetails={vi.fn()} onToggleExpedition={onToggle} isUpdating={false} />
+      );
+      return { onToggle, card: screen.getByText('Cliente Teste').closest('.touch-pan-y') as HTMLElement };
+    };
+
+    it('expede ao deslizar além do limite um pedido pronto', () => {
+      const { onToggle, card } = renderCard({ ...mockOrder, pronto: true });
+      swipe(card, 140);
+      expect(onToggle).toHaveBeenCalledWith(mockOrder.id, false);
+    });
+
+    it('não expede se soltar antes do limite', () => {
+      const { onToggle, card } = renderCard({ ...mockOrder, pronto: true });
+      swipe(card, 60);
+      expect(onToggle).not.toHaveBeenCalled();
+    });
+
+    it('não expede por gesto um pedido que a produção não concluiu', () => {
+      const { onToggle, card } = renderCard({ ...mockOrder, pronto: false, costura: false });
+      swipe(card, 160);
+      expect(onToggle).not.toHaveBeenCalled();
+    });
+
+    it('rolagem vertical não é tratada como deslize', () => {
+      const { onToggle, card } = renderCard({ ...mockOrder, pronto: true });
+      swipe(card, 130, 120);
+      expect(onToggle).not.toHaveBeenCalled();
+    });
+
+    it('não desliza pedido já expedido', () => {
+      const { onToggle, card } = renderCard({ ...mockOrder, pronto: true, expedicao: true });
+      swipe(card, 160);
+      expect(onToggle).not.toHaveBeenCalled();
+    });
   });
 });

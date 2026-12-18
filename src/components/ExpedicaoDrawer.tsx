@@ -8,6 +8,7 @@ import { Badge } from './ui/badge';
 import { Check, ShoppingBag, MapPin, Truck, AlertTriangle } from 'lucide-react';
 import { formatDateForDisplay } from '@/utils/date';
 import { getImagePreviewUrl } from '@/utils/imagePreview';
+import { isReplacementOrder } from '@/utils/orderReplacement';
 
 // Componente para carregar imagens de forma assíncrona
 function AsyncItemImageDrawer({ imageReference, alt }: { imageReference: string; alt: string }) {
@@ -125,9 +126,16 @@ export default function ExpedicaoDrawer({
             <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">
               Conferência & Expedição
             </span>
-            <Badge variant="outline" className="text-white border-white/20 bg-white/10 uppercase font-bold text-[10px]">
-              Pedido #{order.numero || order.id}
-            </Badge>
+            <div className="flex items-center gap-1.5">
+              {isReplacementOrder(order) && (
+                <Badge className="bg-purple-500/30 text-purple-100 border border-purple-400/40 uppercase font-bold text-[10px]">
+                  Reposição
+                </Badge>
+              )}
+              <Badge variant="outline" className="text-white border-white/20 bg-white/10 uppercase font-bold text-[10px]">
+                Pedido #{order.numero || order.id}
+              </Badge>
+            </div>
           </div>
           <DialogTitle className="text-2xl font-bold tracking-tight text-white mt-1">
             {order.cliente || order.customer_name}

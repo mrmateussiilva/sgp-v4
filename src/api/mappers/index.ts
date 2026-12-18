@@ -243,6 +243,7 @@ export const mapPedidoFromApi = (pedido: ApiPedido): OrderWithItems => {
         sublimacao_maquina: pedido.sublimacao_maquina ?? undefined,
         sublimacao_data_impressao: pedido.sublimacao_data_impressao ?? undefined,
         financeiro_liberado_em: pedido.financeiro_liberado_em ?? undefined,
+        data_expedicao: pedido.data_expedicao ?? undefined,
         rascunho: Boolean((pedido as unknown as Record<string, unknown>).rascunho),
         items,
     };

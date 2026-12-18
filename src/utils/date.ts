@@ -270,3 +270,19 @@ export const getSameDayDetails = (
 };
 
 
+
+/**
+ * Converte um datetime do servidor (UTC, geralmente sem sufixo de fuso) para a data local do
+ * usuário no formato YYYY-MM-DD. Retorna '' se o valor for vazio ou inválido.
+ */
+export const utcToLocalDateString = (value?: string | null): string => {
+  if (!value) return '';
+  const raw = String(value).trim().replace(' ', 'T');
+  const hasZone = /(Z|[+-]\d{2}:?\d{2})$/i.test(raw);
+  const date = new Date(hasZone ? raw : `${raw}Z`);
+  if (Number.isNaN(date.getTime())) return '';
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};

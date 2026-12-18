@@ -108,6 +108,7 @@ export interface OrderWithItems {
   sublimacao_maquina?: string | null;
   sublimacao_data_impressao?: string | null;
   financeiro_liberado_em?: string | null;
+  data_expedicao?: string | null;
   data_conclusao?: string | null;
 
   designer?: string;
@@ -273,9 +274,9 @@ export interface UpdateOrderItemRequest {
 export interface UpdateOrderStatusRequest {
   id: number;
   financeiro?: boolean;
-  conferencia: boolean;
-  sublimacao: boolean;
-  costura: boolean;
+  conferencia?: boolean;
+  sublimacao?: boolean;
+  costura?: boolean;
   expedicao: boolean;
   sublimacao_maquina?: string | null;
   sublimacao_data_impressao?: string | null;

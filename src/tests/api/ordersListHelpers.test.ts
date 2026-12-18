@@ -366,5 +366,73 @@ describe('ordersApi — helpers de listagem', () => {
         })
       );
     });
+
+    it('getOrdersPaginated limita limit em 1000 mesmo quando pageSize=1000 (evita HTTP 422)', async () => {
+      vi.mocked(apiClient.get).mockResolvedValueOnce({ data: [] } as never);
+
+      await ordersApi.getOrdersPaginated(1, 1000, undefined, undefined, '2026-12-01', '2026-12-15', undefined, undefined, 'entrega');
+
+      expect(apiClient.get).toHaveBeenCalledWith(
+        '/pedidos/',
+        expect.objectContaining({
+          params: expect.objectContaining({
+            skip: 0,
+            limit: 1000,
+            data_inicio: '2026-12-01',
+            data_fim: '2026-12-15',
+            date_mode: 'entrega',
+          }),
+        })
+      );
+    });
+
+    it('batchUpdateStatus repassa expedicao=true opcional e createReplacementOrder filtra selectedItemIndices', async () => {
+      vi.mocked(apiClient.post).mockResolvedValueOnce({ data: { count: 2, status: 'pronto' } } as never);
+
+      await ordersApi.batchUpdateStatus([11, 12], OrderStatus.Concluido, { expedicao: true });
+      expect(apiClient.post).toHaveBeenCalledWith('/pedidos/batch-status', {
+        id_pedidos: [11, 12],
+        status: 'pronto',
+        expedicao: true,
+      });
+
+      vi.mocked(apiClient.get).mockResolvedValueOnce({
+        data: {
+          id: 300,
+          numero: '0300',
+          cliente: 'Cliente Parcial',
+          cidade_cliente: 'SP',
+          data_entrada: '2026-12-01',
+          status: 'pendente',
+          items: [
+            { id: 1, descricao: 'Painel OK', tipo_producao: 'painel', valor_painel: '80.00', data_impressao: '2026-12-02' },
+            { id: 2, descricao: 'Painel Manchado', tipo_producao: 'painel', valor_painel: '90.00', data_impressao: '2026-12-02' },
+          ],
+        },
+      } as never);
+      vi.mocked(apiClient.post)
+        .mockResolvedValueOnce({
+          data: { id: 301, numero: '0301', cliente: 'Cliente Parcial', status: 'pendente', items: [] },
+        } as never)
+        .mockResolvedValueOnce({
+          data: { id: 9, numero: 'REP-9', order_id: 300, replacement_order_id: 301, zero_values: true, motivo: 'Mancha' },
+        } as never);
+
+      await ordersApi.createReplacementOrder(300, {
+        zeroValues: true,
+        motivo: 'Mancha',
+        data_entrega: '2026-12-22',
+        selectedItemIndices: [1],
+      });
+
+      const createCallPayload = vi.mocked(apiClient.post).mock.calls[1][1] as {
+        data_entrega: string;
+        items: Array<{ descricao: string; data_impressao?: string }>;
+      };
+      expect(createCallPayload.data_entrega).toBe('2026-12-22');
+      expect(createCallPayload.items).toHaveLength(1);
+      expect(createCallPayload.items[0].descricao).toBe('Painel Manchado');
+      expect(createCallPayload.items[0].data_impressao).toBeFalsy();
+    });
   });
 });
