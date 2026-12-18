@@ -1,8 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '../test-utils';
+import { render, screen, fireEvent, waitFor, cleanup } from '../test-utils';
 import MaterialAnalysis from '@/pages/MaterialAnalysis';
 import { resourcesApi } from '@/api/endpoints/resources';
 import { usePageCacheStore } from '@/store/pageCacheStore';
+import { useAuthStore } from '@/store/authStore';
+
+vi.mock('@/pages/admin/GestaoMateriais', () => ({
+  default: () => <div data-testid="gestao-materiais-mock">Gestão de Materiais Mock</div>,
+}));
 
 vi.mock('@/api/endpoints/resources', () => ({
   resourcesApi: {
@@ -54,8 +59,10 @@ describe('MaterialAnalysis - fuso local (evita pular o dia após 21h BRT)', () =
   });
 
   afterEach(() => {
+    cleanup();
     vi.useRealTimers();
     globalThis.ResizeObserver = originalResizeObserver;
+    useAuthStore.setState({ isAdmin: false });
   });
 
   it('usa a data local ao selecionar preset Hoje às 23:30 locais', async () => {
@@ -72,6 +79,22 @@ describe('MaterialAnalysis - fuso local (evita pular o dia após 21h BRT)', () =
         })
       );
     });
+  });
+
+  it('exibe abas Análise de Consumo e Gestão e Estoque para admin e oculta para não-admin', async () => {
+    useAuthStore.setState({ isAdmin: false });
+    const { rerender } = render(<MaterialAnalysis />);
+
+    await screen.findByRole('heading', { name: /^Materiais$/i });
+    expect(screen.queryByRole('tab', { name: /Gestão e Estoque/i })).not.toBeInTheDocument();
+
+    useAuthStore.setState({ isAdmin: true });
+    rerender(<MaterialAnalysis />);
+
+    const gestaoTab = await screen.findByRole('tab', { name: /Gestão e Estoque/i });
+    fireEvent.click(gestaoTab);
+
+    expect(await screen.findByTestId('gestao-materiais-mock')).toBeInTheDocument();
   });
 });
 

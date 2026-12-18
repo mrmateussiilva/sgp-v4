@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import {
   Package,
   Settings2,
@@ -34,6 +34,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator';
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Badge } from '@/components/ui/badge';
+import { useAuthStore } from '@/store/authStore';
 import { resourcesApi, getCachedResourcesCatalogs } from '@/api/endpoints/resources';
 import { usePageCacheStore } from '@/store/pageCacheStore';
 import { MaterialStatsResponse, RankingItem, MaterialEvolutionResponse } from '@/api/types';
@@ -64,7 +65,11 @@ import { AnalysisSkeleton } from '@/components/materials/AnalysisSkeleton';
 export { calculateSmartLinearMeters, getConsumo };
 export type { MaterialConfig, MaterialConfigMap };
 
+const GestaoMateriais = lazy(() => import('./admin/GestaoMateriais'));
+
 export default function MaterialAnalysis() {
+  const isAdmin = useAuthStore((state) => state.isAdmin);
+  const [activeTab, setActiveTab] = useState<'analise' | 'gestao'>('analise');
   const materialCache = usePageCacheStore((state) => state.materialAnalysisCache);
   const setMaterialAnalysisCache = usePageCacheStore((state) => state.setMaterialAnalysisCache);
 
@@ -319,22 +324,111 @@ export default function MaterialAnalysis() {
     ];
   }, [stats]);
 
-  if (loading && !stats) {
-    return <AnalysisSkeleton />;
+  if (loading && !stats && (!isAdmin || activeTab === 'analise')) {
+    return (
+      <div className="space-y-6 max-w-[1400px] mx-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-primary to-primary/60 bg-clip-text text-transparent">
+              Materiais
+            </h1>
+            <p className="text-muted-foreground font-medium">
+              Gestão de estoque, cadastro e análise de consumo de bobinas e m².
+            </p>
+          </div>
+          {isAdmin && (
+            <div role="tablist" aria-label="Modo de Materiais" className="inline-flex rounded-lg bg-muted p-1 border">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'analise'}
+                onClick={() => setActiveTab('analise')}
+                className={cn(
+                  'px-3 py-1.5 rounded-md text-sm font-medium transition-all',
+                  activeTab === 'analise'
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                Análise de Consumo
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'gestao'}
+                onClick={() => setActiveTab('gestao')}
+                className={cn(
+                  'px-3 py-1.5 rounded-md text-sm font-medium transition-all',
+                  activeTab === 'gestao'
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                Gestão e Estoque
+              </button>
+            </div>
+          )}
+        </div>
+        <AnalysisSkeleton />
+      </div>
+    );
   }
 
   return (
     <div className="space-y-6 max-w-[1400px] mx-auto">
-      {/* Top Header & Actions Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      {/* Top Header & Mode Switch */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-primary to-primary/60 bg-clip-text text-transparent">
-            Análise de Materiais
+            Materiais
           </h1>
-          <p className="text-muted-foreground font-medium">Visão operacional de consumo e eficiência de bobinas e m².</p>
+          <p className="text-muted-foreground font-medium">
+            Gestão de estoque, cadastro e análise de consumo de bobinas e m².
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 bg-card p-2.5 rounded-xl border shadow-xs backdrop-blur-sm bg-opacity-80">
+        {isAdmin && (
+          <div role="tablist" aria-label="Modo de Materiais" className="inline-flex rounded-lg bg-muted p-1 border">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'analise'}
+              onClick={() => setActiveTab('analise')}
+              className={cn(
+                'px-3 py-1.5 rounded-md text-sm font-medium transition-all',
+                activeTab === 'analise'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              Análise de Consumo
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'gestao'}
+              onClick={() => setActiveTab('gestao')}
+              className={cn(
+                'px-3 py-1.5 rounded-md text-sm font-medium transition-all',
+                activeTab === 'gestao'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              Gestão e Estoque
+            </button>
+          </div>
+        )}
+      </div>
+
+      {isAdmin && activeTab === 'gestao' ? (
+        <Suspense fallback={<AnalysisSkeleton />}>
+          <GestaoMateriais />
+        </Suspense>
+      ) : (
+        <>
+          {/* Actions & Filters Bar */}
+          <div className="flex flex-wrap items-center justify-end gap-2.5 bg-card p-2.5 rounded-xl border shadow-xs backdrop-blur-sm bg-opacity-80">
           <Button
             variant="default" size="sm"
             onClick={() => setSelectedCategory({ nome: 'Todos os Materiais', itens: stats?.ranking_materiais || [], tipoFiltro: 'todos' })}
@@ -461,7 +555,6 @@ export default function MaterialAnalysis() {
             </Select>
           </div>
         </div>
-      </div>
 
       <TooltipProvider>
         <div className="space-y-8">
@@ -702,6 +795,8 @@ export default function MaterialAnalysis() {
           <NarrativeSummary stats={stats} />
         </div>
       </TooltipProvider>
+        </>
+      )}
     </div>
   );
 }

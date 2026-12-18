@@ -35,6 +35,7 @@ import {
   Lock,
   Package,
   Zap,
+  Layers,
 } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import { useUpdaterStore } from '../store/updaterStore';
@@ -421,9 +422,9 @@ export default function Dashboard() {
         section: 'OPERACIONAL',
       },
       {
-        icon: BarChart,
-        label: 'Análise Materiais',
-        path: '/dashboard/analise-materiais',
+        icon: Layers,
+        label: 'Materiais',
+        path: '/dashboard/materiais',
         adminOnly: false,
         section: 'GESTÃO',
         blockedSetores: ['designer'],
@@ -567,6 +568,14 @@ export default function Dashboard() {
                 element={
                   <ProtectedRoute blockedSetores={['designer']}>
                     <Clientes />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="materiais"
+                element={
+                  <ProtectedRoute blockedSetores={['designer']}>
+                    <MaterialAnalysis />
                   </ProtectedRoute>
                 }
               />
@@ -962,6 +971,14 @@ export default function Dashboard() {
                     element={
                       <ProtectedRoute requireAdmin={true}>
                         <GestaoAuditoria />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="materiais"
+                    element={
+                      <ProtectedRoute blockedSetores={['designer']}>
+                        <MaterialAnalysis />
                       </ProtectedRoute>
                     }
                   />
