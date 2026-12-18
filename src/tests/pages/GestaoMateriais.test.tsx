@@ -18,6 +18,8 @@ vi.mock('@/api/endpoints/resources', () => ({
     adjustMaterialStock: vi.fn(),
     getMaterialStockSummary: vi.fn(),
     getSgeStatus: vi.fn(),
+    getSgeProdutos: vi.fn(),
+    importarProdutosSge: vi.fn(),
   },
 }));
 
@@ -61,6 +63,15 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
       base_url: 'https://sge.finderbit.com.br',
       materiais_vinculados: 1,
       materiais_ativos: 3,
+    });
+    vi.mocked(resourcesApi.getSgeProdutos).mockResolvedValue([
+      { id: 17, nome: 'Tactel Premium', unidade: 'M', saldo: '50' },
+      { id: 23, nome: 'Lona Frontlit', unidade: 'M', saldo: '30' },
+    ]);
+    vi.mocked(resourcesApi.importarProdutosSge).mockResolvedValue({
+      criados: 1,
+      atualizados: 1,
+      total_sge: 2,
     });
   });
 
@@ -139,6 +150,11 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
           sge_produto_id: 23,
         })
       );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /importar do sge/i }));
+    await waitFor(() => {
+      expect(resourcesApi.importarProdutosSge).toHaveBeenCalledTimes(1);
     });
   });
 });

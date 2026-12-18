@@ -242,6 +242,33 @@ export const resourcesApi = {
         return response.data;
     },
 
+    getSgeProdutos: async (q?: string): Promise<Array<{
+        id: number;
+        nome: string;
+        codigo?: string;
+        unidade?: string;
+        saldo?: string | number;
+        estoque_minimo?: string | number;
+        ativo?: boolean;
+    }>> => {
+        requireSessionToken();
+        const response = await apiClient.get(`${MATERIAIS_ENDPOINT}/sge-produtos`, {
+            params: q ? { q } : undefined,
+        });
+        return response.data?.produtos ?? [];
+    },
+
+    importarProdutosSge: async (): Promise<{
+        criados: number;
+        atualizados: number;
+        total_sge: number;
+    }> => {
+        requireSessionToken();
+        const response = await apiClient.post(`${MATERIAIS_ENDPOINT}/importar-sge`);
+        clearMateriaisCache();
+        return response.data;
+    },
+
     getTecidosAtivos: async (): Promise<string[]> => {
         return resourcesApi.getMateriaisAtivosPorTipo('tecido');
     },

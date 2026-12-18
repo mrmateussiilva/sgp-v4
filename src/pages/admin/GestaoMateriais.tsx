@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search, Edit, Trash2, Package, ArrowLeft, AlertTriangle, ArrowUpDown, Link2, CheckCircle2, XCircle } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Package, ArrowLeft, AlertTriangle, ArrowUpDown, Link2, CheckCircle2, XCircle, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -70,6 +70,10 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   const [sgeLinkTarget, setSgeLinkTarget] = useState<Material | null>(null);
   const [sgeLinkValue, setSgeLinkValue] = useState('');
   const [isLinkingSge, setIsLinkingSge] = useState(false);
+  const [sgeProdutos, setSgeProdutos] = useState<Array<{ id: number; nome: string; unidade?: string; saldo?: string | number }>>([]);
+  const [isLoadingSgeProdutos, setIsLoadingSgeProdutos] = useState(false);
+  const [sgeProdutosError, setSgeProdutosError] = useState<string | null>(null);
+  const [isImportingSge, setIsImportingSge] = useState(false);
   const sessionToken = useAuthStore((state) => state.sessionToken);
 
   const [form, setForm] = useState({
@@ -320,6 +324,40 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   const handleOpenSgeLink = (material: Material) => {
     setSgeLinkTarget(material);
     setSgeLinkValue(material.sge_produto_id ? String(material.sge_produto_id) : '');
+    setSgeProdutosError(null);
+    if (typeof resourcesApi.getSgeProdutos === 'function') {
+      setIsLoadingSgeProdutos(true);
+      resourcesApi
+        .getSgeProdutos()
+        .then((prods) => setSgeProdutos(prods))
+        .catch((err: unknown) => {
+          const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+          setSgeProdutosError(typeof detail === 'string' ? detail : 'Não foi possível listar produtos do SGE.');
+        })
+        .finally(() => setIsLoadingSgeProdutos(false));
+    }
+  };
+
+  const handleImportSge = async () => {
+    if (typeof resourcesApi.importarProdutosSge !== 'function') return;
+    setIsImportingSge(true);
+    try {
+      const res = await resourcesApi.importarProdutosSge();
+      toast({
+        title: 'Importação do SGE concluída',
+        description: `${res.criados} criados, ${res.atualizados} atualizados (${res.total_sge} produtos no SGE).`,
+      });
+      await loadMateriais();
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      toast({
+        title: 'Falha ao importar do SGE',
+        description: typeof detail === 'string' ? detail : 'Não foi possível consultar os produtos do SGE.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsImportingSge(false);
+    }
   };
 
   const handleSaveSgeLink = async (overrideValue?: string) => {
@@ -473,12 +511,24 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
               )}
             </p>
           </div>
-          {embedded && (
-            <Button onClick={() => handleOpenModal()} className="gap-2 shrink-0">
-              <Plus className="h-4 w-4" />
-              Novo Material
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleImportSge()}
+              disabled={isImportingSge}
+              className="gap-2"
+            >
+              <Download className="h-4 w-4" />
+              {isImportingSge ? 'Importando...' : 'Importar do SGE'}
             </Button>
-          )}
+            {embedded && (
+              <Button onClick={() => handleOpenModal()} className="gap-2">
+                <Plus className="h-4 w-4" />
+                Novo Material
+              </Button>
+            )}
+          </div>
         </CardContent>
       </Card>
 
@@ -922,6 +972,32 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
           </DialogHeader>
 
           <div className="space-y-3">
+            {isLoadingSgeProdutos ? (
+              <p className="text-xs text-muted-foreground">Carregando produtos do SGE...</p>
+            ) : sgeProdutos.length > 0 ? (
+              <div className="space-y-2">
+                <Label htmlFor="quick-sge-select">Selecionar produto do SGE</Label>
+                <Select
+                  value={sgeLinkValue || undefined}
+                  onValueChange={(val) => setSgeLinkValue(val)}
+                >
+                  <SelectTrigger id="quick-sge-select">
+                    <SelectValue placeholder="Escolha um produto do SGE..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sgeProdutos.map((prod) => (
+                      <SelectItem key={prod.id} value={String(prod.id)}>
+                        #{prod.id} — {prod.nome}
+                        {prod.saldo !== undefined ? ` (saldo: ${prod.saldo} ${prod.unidade || ''})` : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : sgeProdutosError ? (
+              <p className="text-xs text-amber-600">{sgeProdutosError}</p>
+            ) : null}
+
             <div className="space-y-2">
               <Label htmlFor="quick-sge-id">ID do Produto no SGE</Label>
               <Input
