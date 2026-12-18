@@ -110,6 +110,7 @@ export interface MaterialApi {
     valor_metro: number;
     estoque_metros: number;
     estoque_minimo?: number;
+    sge_produto_id?: number | null;
     ativo: boolean;
     observacao?: string | null;
 }
@@ -239,6 +240,7 @@ export interface MaterialPayload {
     valor_metro: number;
     estoque_metros: number;
     estoque_minimo?: number;
+    sge_produto_id?: number | null;
     ativo: boolean;
     observacao?: string | null;
 }

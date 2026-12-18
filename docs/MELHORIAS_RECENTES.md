@@ -10,6 +10,7 @@ Resumo das telas, fluxos e correções implementadas no frontend desktop/web em 
   - Badges de alerta (**`Zerado`** e **`Estoque baixo`**) e filtros rápidos (`Todos`, `Abaixo do mínimo`, `Zerados`).
   - Botão e modal **Ajustar Estoque** (`src/api/endpoints/resources.ts` → `adjustMaterialStock`) para entrada/saída rápida (`+/- metros`) ou definição exata de saldo com motivo opcional.
 - **Card real no Admin (`src/pages/Admin.tsx`)**: consulta `/materiais/resumo-estoque` e destaca alertas de materiais zerados ou abaixo do mínimo.
+- **Integração com SGE (`GestaoMateriais.tsx`, `OrderViewModal.tsx`)**: campo **ID do Produto no SGE** no cadastro de material e banner na Ficha de Pedido exibindo confirmação da baixa ou alerta com botão **Reenviar ao SGE**.
 - **Fuso horário local (BRT) (`src/pages/MaterialAnalysis.tsx`, `src/store/pageCacheStore.ts`)**: presets (`Hoje`, `7 dias`, `30 dias`, `Este mês`, `Mês passado`) e estado inicial corrigidos para `getLocalDateString`, evitando avanço indevido de dia após as 21h BRT.
 
 ---

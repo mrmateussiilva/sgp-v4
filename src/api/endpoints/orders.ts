@@ -347,6 +347,28 @@ export interface EnviosReportOptions {
 }
 
 // Exporting the API object
+export interface SgeConsumoStatus {
+    pedido_id: number;
+    referencia?: string;
+    status:
+        | 'nao_enviado'
+        | 'enviado'
+        | 'duplicado'
+        | 'erro_saldo'
+        | 'erro_rede'
+        | 'erro_validacao'
+        | 'erro_config'
+        | 'sem_mapeamento'
+        | string;
+    http_status?: number | null;
+    codigo_erro?: string | null;
+    mensagem?: string | null;
+    itens?: Array<{ produto_id: number; quantidade: string }>;
+    movimentacao_ids?: number[];
+    tentativas?: number;
+    updated_at?: string | null;
+}
+
 export const ordersApi = {
     getOrders: async (filters?: GetOrdersFilters): Promise<OrderWithItems[]> => {
         requireSessionToken();
@@ -960,6 +982,18 @@ export const ordersApi = {
         requireSessionToken();
         const response = await apiClient.get<OrderAuditLogEntry[]>(`/pedidos/${orderId}/historico`);
         return Array.isArray(response.data) ? response.data : [];
+    },
+
+    getSgeConsumoStatus: async (orderId: number): Promise<SgeConsumoStatus> => {
+        requireSessionToken();
+        const response = await apiClient.get<SgeConsumoStatus>(`/pedidos/${orderId}/sge-consumo`);
+        return response.data;
+    },
+
+    resendSgeConsumo: async (orderId: number): Promise<SgeConsumoStatus> => {
+        requireSessionToken();
+        const response = await apiClient.post<SgeConsumoStatus>(`/pedidos/${orderId}/sge-consumo`);
+        return response.data;
     },
 
     batchUpdateStatus: async (

@@ -23,6 +23,7 @@ interface Material {
   valor_metro: number | string;
   estoque_metros: number | string;
   estoque_minimo?: number | string;
+  sge_produto_id?: number | null;
   ativo: boolean;
   observacao?: string;
 }
@@ -62,6 +63,7 @@ export default function GestaoMateriais() {
     valor_metro: '0.00',
     estoque_metros: '0.00',
     estoque_minimo: '0.00',
+    sge_produto_id: '',
     ativo: true,
     observacao: '',
   });
@@ -102,6 +104,7 @@ export default function GestaoMateriais() {
         valor_metro: material.valor_metro.toString().replace('.', ','),
         estoque_metros: material.estoque_metros.toString().replace('.', ','),
         estoque_minimo: Number(material.estoque_minimo ?? 0).toString().replace('.', ','),
+        sge_produto_id: material.sge_produto_id ? String(material.sge_produto_id) : '',
         ativo: material.ativo,
         observacao: material.observacao || '',
       });
@@ -114,6 +117,7 @@ export default function GestaoMateriais() {
         valor_metro: '0,00',
         estoque_metros: '0,00',
         estoque_minimo: '0,00',
+        sge_produto_id: '',
         ativo: true,
         observacao: '',
       });
@@ -130,6 +134,7 @@ export default function GestaoMateriais() {
       valor_metro: '0,00',
       estoque_metros: '0,00',
       estoque_minimo: '0,00',
+      sge_produto_id: '',
       ativo: true,
       observacao: '',
     });
@@ -154,6 +159,8 @@ export default function GestaoMateriais() {
       const valor_metro = parseDecimalInput(form.valor_metro);
       const estoque_metros = parseDecimalInput(form.estoque_metros);
       const estoque_minimo = Math.max(0, parseDecimalInput(form.estoque_minimo));
+      const parsedSge = Number.parseInt(form.sge_produto_id.trim(), 10);
+      const sge_produto_id = Number.isFinite(parsedSge) && parsedSge > 0 ? parsedSge : null;
 
       if (isEditing) {
         if (!sessionToken) {
@@ -168,6 +175,7 @@ export default function GestaoMateriais() {
           valor_metro,
           estoque_metros,
           estoque_minimo,
+          sge_produto_id,
           ativo: form.ativo,
           observacao: form.observacao || null,
         });
@@ -187,6 +195,7 @@ export default function GestaoMateriais() {
           valor_metro,
           estoque_metros,
           estoque_minimo,
+          sge_produto_id,
           ativo: form.ativo,
           observacao: form.observacao || null,
         });
@@ -408,6 +417,11 @@ export default function GestaoMateriais() {
                       <TableCell className="font-medium">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span>{material.nome}</span>
+                          {material.sge_produto_id ? (
+                            <Badge variant="secondary" className="text-[10px]">
+                              SGE #{material.sge_produto_id}
+                            </Badge>
+                          ) : null}
                           {isZero && (
                             <Badge variant="destructive" className="text-[10px]">
                               Zerado
@@ -552,6 +566,18 @@ export default function GestaoMateriais() {
                   placeholder="0,00"
                 />
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="sge_produto_id">ID do Produto no SGE (opcional)</Label>
+              <Input
+                id="sge_produto_id"
+                type="number"
+                min={1}
+                value={form.sge_produto_id}
+                onChange={(e) => handleChange('sge_produto_id', e.target.value)}
+                placeholder="Ex: 17 (da URL /app/produtos/17 no SGE)"
+              />
             </div>
 
             <div className="space-y-2">

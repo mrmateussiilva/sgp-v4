@@ -50,6 +50,8 @@ export const api = {
   getDashboardSummary: ordersApi.getDashboardSummary,
   getTotalOrdersCount: ordersApi.getTotalOrdersCount,
   getOrderHistory: ordersApi.getOrderHistory,
+  getSgeConsumoStatus: ordersApi.getSgeConsumoStatus,
+  resendSgeConsumo: ordersApi.resendSgeConsumo,
   getOrderFicha: ordersApi.getOrderFicha,
   // Orders by range
   getOrdersByDeliveryDateRange: ordersApi.getOrdersByDeliveryDateRange,

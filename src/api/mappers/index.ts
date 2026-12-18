@@ -279,6 +279,7 @@ export const mapMaterialFromApi = (material: MaterialApi): MaterialEntity => ({
     valor_metro: Number(material.valor_metro ?? 0),
     estoque_metros: Number(material.estoque_metros ?? 0),
     estoque_minimo: Number(material.estoque_minimo ?? 0),
+    sge_produto_id: material.sge_produto_id ?? null,
     ativo: Boolean(material.ativo),
     observacao: material.observacao ?? undefined,
 });
@@ -289,6 +290,7 @@ export const buildMaterialCreatePayload = (payload: MaterialPayload): MaterialPa
     valor_metro: Number(payload.valor_metro ?? 0),
     estoque_metros: Number(payload.estoque_metros ?? 0),
     estoque_minimo: Number(payload.estoque_minimo ?? 0),
+    sge_produto_id: payload.sge_produto_id ? Number(payload.sge_produto_id) : null,
     ativo: payload.ativo ?? true,
     observacao: normalizeNullableString(payload.observacao),
 });
@@ -309,6 +311,9 @@ export const buildMaterialUpdatePayload = (payload: Partial<MaterialPayload>): R
     }
     if (payload.estoque_minimo !== undefined) {
         update.estoque_minimo = Number(payload.estoque_minimo ?? 0);
+    }
+    if (payload.sge_produto_id !== undefined) {
+        update.sge_produto_id = payload.sge_produto_id ? Number(payload.sge_produto_id) : null;
     }
     if (payload.ativo !== undefined) {
         update.ativo = Boolean(payload.ativo);

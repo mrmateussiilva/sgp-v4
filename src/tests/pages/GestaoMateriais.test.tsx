@@ -44,9 +44,9 @@ vi.mock('@/api/endpoints/backups', () => ({
 }));
 
 const sampleMaterials = [
-  { id: 1, nome: 'Tactel Premium', tipo: 'TECIDO', valor_metro: 25, estoque_metros: 0, estoque_minimo: 15, ativo: true },
-  { id: 2, nome: 'Lona Frontlit', tipo: 'LONA', valor_metro: 30, estoque_metros: 8, estoque_minimo: 10, ativo: true },
-  { id: 3, nome: 'Helanca Light', tipo: 'TECIDO', valor_metro: 22, estoque_metros: 60, estoque_minimo: 10, ativo: true },
+  { id: 1, nome: 'Tactel Premium', tipo: 'TECIDO', valor_metro: 25, estoque_metros: 0, estoque_minimo: 15, sge_produto_id: 17, ativo: true },
+  { id: 2, nome: 'Lona Frontlit', tipo: 'LONA', valor_metro: 30, estoque_metros: 8, estoque_minimo: 10, sge_produto_id: null, ativo: true },
+  { id: 3, nome: 'Helanca Light', tipo: 'TECIDO', valor_metro: 22, estoque_metros: 60, estoque_minimo: 10, sge_produto_id: null, ativo: true },
 ];
 
 describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
@@ -60,6 +60,7 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
     render(<GestaoMateriais />);
 
     expect(await screen.findByText('Tactel Premium')).toBeInTheDocument();
+    expect(screen.getByText('SGE #17')).toBeInTheDocument();
     expect(screen.getByText('Zerado')).toBeInTheDocument();
     expect(screen.getByText('Estoque baixo')).toBeInTheDocument();
 

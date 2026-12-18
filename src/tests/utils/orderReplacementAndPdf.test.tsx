@@ -10,6 +10,8 @@ vi.mock('@/services/api', () => ({
   api: {
     getFormasPagamentoAtivas: vi.fn().mockResolvedValue([]),
     getReposicoesPorPedido: vi.fn(),
+    getSgeConsumoStatus: vi.fn().mockResolvedValue({ pedido_id: 105, status: 'nao_enviado' }),
+    resendSgeConsumo: vi.fn(),
     getOrderByIdFresh: vi.fn(),
     getOrderById: vi.fn(),
   },
@@ -162,6 +164,41 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
     await waitFor(() => {
       expect(api.getOrderByIdFresh).toHaveBeenCalledWith(105);
       expect(onSelectLinkedOrder).toHaveBeenCalledWith(origFicha);
+    });
+  });
+
+  it('exibe alerta de saldo insuficiente do SGE na Ficha e permite reenviar ao SGE', async () => {
+    vi.mocked(api.getReposicoesPorPedido).mockResolvedValueOnce({
+      pedido_id: 105,
+      como_origem: [],
+      como_reposicao: null,
+    });
+    vi.mocked(api.getSgeConsumoStatus).mockResolvedValueOnce({
+      pedido_id: 105,
+      referencia: 'PEDIDO-000105',
+      status: 'erro_saldo',
+      codigo_erro: 'SALDO_INSUFICIENTE',
+      mensagem: 'Saldo insuficiente (Produto SGE #17)',
+    });
+    vi.mocked(api.resendSgeConsumo).mockResolvedValueOnce({
+      pedido_id: 105,
+      referencia: 'PEDIDO-000105',
+      status: 'enviado',
+      mensagem: 'Baixa automática registrada no SGE.',
+      movimentacao_ids: [501],
+    });
+
+    render(<OrderViewModal isOpen={true} onClose={vi.fn()} order={makeOrder({ id: 105 })} />);
+
+    expect(await screen.findByTestId('sge-consumo-banner')).toHaveTextContent(
+      /saldo insuficiente para baixa automática/i
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /reenviar ao sge/i }));
+
+    await waitFor(() => {
+      expect(api.resendSgeConsumo).toHaveBeenCalledWith(105);
+      expect(screen.getByTestId('sge-consumo-banner')).toHaveTextContent(/estoque baixado no sge/i);
     });
   });
 });

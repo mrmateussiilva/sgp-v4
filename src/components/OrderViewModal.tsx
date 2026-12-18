@@ -3,10 +3,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 import { Separator } from './ui/separator';
-import { ChevronDown, Printer, Loader2, Save, Monitor, Edit2, X, Repeat, ExternalLink } from 'lucide-react';
+import { ChevronDown, Printer, Loader2, Save, Monitor, Edit2, X, Repeat, ExternalLink, PackageCheck, AlertTriangle, RefreshCw } from 'lucide-react';
 import { OrderItem, OrderWithItems } from '../types';
 import { api } from '../services/api';
 import type { ReposicaoPorPedidoResponse } from '../api/endpoints/reposicoes';
+import type { SgeConsumoStatus } from '../api/endpoints/orders';
 import { parseReplacementObservacao } from '@/utils/orderReplacement';
 import { getItemDisplayEntries, FIELD_ALLOWED_TYPES } from '@/utils/order-item-display';
 import { logger } from '@/utils/logger';
@@ -48,27 +49,71 @@ export const OrderViewModal: React.FC<OrderViewModalProps> = ({
   const [loadingImages, setLoadingImages] = useState<Set<string>>(new Set());
   const [replacementLinks, setReplacementLinks] = useState<ReposicaoPorPedidoResponse | null>(null);
   const [loadingLinkedId, setLoadingLinkedId] = useState<number | null>(null);
+  const [sgeStatus, setSgeStatus] = useState<SgeConsumoStatus | null>(null);
+  const [isResendingSge, setIsResendingSge] = useState(false);
   const { toast } = useToast();
 
-  // Buscar vínculos bidirecionais de reposição ao abrir a ficha
+  // Buscar vínculos bidirecionais de reposição e status SGE ao abrir a ficha
   useEffect(() => {
-    if (!isOpen || !order?.id || typeof api.getReposicoesPorPedido !== 'function') {
+    if (!isOpen || !order?.id) {
       setReplacementLinks(null);
+      setSgeStatus(null);
       return;
     }
     let active = true;
-    api
-      .getReposicoesPorPedido(order.id)
-      .then((res) => {
-        if (active) setReplacementLinks(res);
-      })
-      .catch(() => {
-        if (active) setReplacementLinks(null);
-      });
+    if (typeof api.getReposicoesPorPedido === 'function') {
+      api
+        .getReposicoesPorPedido(order.id)
+        .then((res) => {
+          if (active) setReplacementLinks(res);
+        })
+        .catch(() => {
+          if (active) setReplacementLinks(null);
+        });
+    }
+    if (typeof api.getSgeConsumoStatus === 'function') {
+      api
+        .getSgeConsumoStatus(order.id)
+        .then((res) => {
+          if (active) setSgeStatus(res);
+        })
+        .catch(() => {
+          if (active) setSgeStatus(null);
+        });
+    }
     return () => {
       active = false;
     };
   }, [isOpen, order?.id]);
+
+  const handleResendSge = async () => {
+    if (!order?.id || isResendingSge || typeof api.resendSgeConsumo !== 'function') return;
+    setIsResendingSge(true);
+    try {
+      const updated = await api.resendSgeConsumo(order.id);
+      setSgeStatus(updated);
+      if (updated.status === 'enviado' || updated.status === 'duplicado') {
+        toast({
+          title: 'Baixa registrada no SGE',
+          description: updated.mensagem || `Referência ${updated.referencia} sincronizada com sucesso.`,
+        });
+      } else {
+        toast({
+          title: 'Atenção ao enviar para o SGE',
+          description: updated.mensagem || 'Verifique o estoque ou mapeamento no SGE.',
+          variant: 'destructive',
+        });
+      }
+    } catch {
+      toast({
+        title: 'Falha ao comunicar com o SGE',
+        description: 'Não foi possível reenviar a baixa de estoque agora.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsResendingSge(false);
+    }
+  };
 
   const handleOpenLinkedOrder = async (targetOrderId: number) => {
     const switchFn = onSelectLinkedOrder || onOrderUpdate;
@@ -1501,6 +1546,53 @@ export const OrderViewModal: React.FC<OrderViewModalProps> = ({
                 )}
               </div>
             </div>
+
+            {/* Banner de integração com SGE */}
+            {sgeStatus && sgeStatus.status !== 'nao_enviado' && (
+              <div
+                data-testid="sge-consumo-banner"
+                className={`rounded-lg border px-4 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                  sgeStatus.status === 'enviado' || sgeStatus.status === 'duplicado'
+                    ? 'border-emerald-300 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200'
+                    : sgeStatus.status === 'sem_mapeamento'
+                      ? 'border-border bg-muted/40 text-muted-foreground'
+                      : 'border-amber-300 bg-amber-50/80 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  {sgeStatus.status === 'enviado' || sgeStatus.status === 'duplicado' ? (
+                    <PackageCheck className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600" />
+                  ) : (
+                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+                  )}
+                  <div>
+                    <div className="font-semibold">
+                      {sgeStatus.status === 'enviado' || sgeStatus.status === 'duplicado'
+                        ? `Estoque baixado no SGE (${sgeStatus.referencia || `#${order.id}`})`
+                        : sgeStatus.status === 'erro_saldo'
+                          ? 'SGE: Saldo insuficiente para baixa automática'
+                          : sgeStatus.status === 'sem_mapeamento'
+                            ? 'SGE: Materiais sem ID do SGE configurado'
+                            : 'SGE: Pendência na baixa automática'}
+                    </div>
+                    {sgeStatus.mensagem && <p className="opacity-90 mt-0.5">{sgeStatus.mensagem}</p>}
+                  </div>
+                </div>
+                {sgeStatus.status !== 'enviado' && sgeStatus.status !== 'duplicado' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isResendingSge}
+                    onClick={() => void handleResendSge()}
+                    className="h-7 px-2.5 text-xs shrink-0"
+                  >
+                    <RefreshCw className={`h-3 w-3 mr-1.5 ${isResendingSge ? 'animate-spin' : ''}`} />
+                    {isResendingSge ? 'Reenviando...' : 'Reenviar ao SGE'}
+                  </Button>
+                )}
+              </div>
+            )}
 
             {/* Banner de vínculo: Esta ficha É uma reposição */}
             {(replacementLinks?.como_reposicao || parseReplacementObservacao(order.observacao).isReplacement) && (
