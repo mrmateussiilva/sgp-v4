@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '../test-utils';
 import GestaoMateriais from '@/pages/admin/GestaoMateriais';
 import Admin from '@/pages/Admin';
 import { useAuthStore } from '@/store/authStore';
-import { getMateriais } from '@/services/api';
+import { getMateriais, updateMaterial } from '@/services/api';
 import { resourcesApi } from '@/api/endpoints/resources';
 
 vi.mock('@/services/api', () => ({
@@ -17,6 +17,7 @@ vi.mock('@/api/endpoints/resources', () => ({
   resourcesApi: {
     adjustMaterialStock: vi.fn(),
     getMaterialStockSummary: vi.fn(),
+    getSgeStatus: vi.fn(),
   },
 }));
 
@@ -54,6 +55,13 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
     vi.clearAllMocks();
     useAuthStore.setState({ sessionToken: 'token-admin' });
     vi.mocked(getMateriais).mockResolvedValue(sampleMaterials as never);
+    vi.mocked(resourcesApi.getSgeStatus).mockResolvedValue({
+      enabled: true,
+      token_configured: true,
+      base_url: 'https://sge.finderbit.com.br',
+      materiais_vinculados: 1,
+      materiais_ativos: 3,
+    });
   });
 
   it('destaca materiais zerados e abaixo do mínimo e permite filtrar', async () => {
@@ -99,6 +107,38 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
         motivo: 'Chegou rolo novo',
       });
       expect(getMateriais).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('exibe status SGE, filtra por vínculo e permite vincular rapidamente um material', async () => {
+    vi.mocked(updateMaterial).mockResolvedValue({
+      ...sampleMaterials[1],
+      sge_produto_id: 23,
+    } as never);
+
+    render(<GestaoMateriais embedded />);
+
+    expect(await screen.findByText('Ativa')).toBeInTheDocument();
+    expect(screen.getByText('1 de 3 ativos vinculados')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /sem vínculo sge \(2\)/i }));
+    expect(screen.queryByText('Tactel Premium')).not.toBeInTheDocument();
+    expect(screen.getByText('Lona Frontlit')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Vincular Lona Frontlit ao SGE' }));
+    fireEvent.change(screen.getByLabelText(/id do produto no sge/i), {
+      target: { value: '23' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /salvar vínculo/i }));
+
+    await waitFor(() => {
+      expect(updateMaterial).toHaveBeenCalledWith(
+        'token-admin',
+        expect.objectContaining({
+          id: 2,
+          sge_produto_id: 23,
+        })
+      );
     });
   });
 });

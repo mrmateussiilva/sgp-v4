@@ -230,6 +230,18 @@ export const resourcesApi = {
         return response.data;
     },
 
+    getSgeStatus: async (): Promise<{
+        enabled: boolean;
+        token_configured: boolean;
+        base_url: string;
+        materiais_vinculados: number;
+        materiais_ativos: number;
+    }> => {
+        requireSessionToken();
+        const response = await apiClient.get(`${MATERIAIS_ENDPOINT}/sge-status`);
+        return response.data;
+    },
+
     getTecidosAtivos: async (): Promise<string[]> => {
         return resourcesApi.getMateriaisAtivosPorTipo('tecido');
     },

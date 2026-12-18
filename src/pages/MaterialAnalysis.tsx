@@ -423,7 +423,7 @@ export default function MaterialAnalysis() {
 
       {isAdmin && activeTab === 'gestao' ? (
         <Suspense fallback={<AnalysisSkeleton />}>
-          <GestaoMateriais />
+          <GestaoMateriais embedded />
         </Suspense>
       ) : (
         <>

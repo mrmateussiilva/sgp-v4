@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search, Edit, Trash2, Package, ArrowLeft, AlertTriangle, ArrowUpDown } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Package, ArrowLeft, AlertTriangle, ArrowUpDown, Link2, CheckCircle2, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -28,7 +28,19 @@ interface Material {
   observacao?: string;
 }
 
-type StockFilter = 'all' | 'low' | 'zero';
+type StockFilter = 'all' | 'low' | 'zero' | 'sge_linked' | 'sge_unlinked';
+
+interface SgeStatusInfo {
+  enabled: boolean;
+  token_configured: boolean;
+  base_url: string;
+  materiais_vinculados: number;
+  materiais_ativos: number;
+}
+
+interface GestaoMateriaisProps {
+  embedded?: boolean;
+}
 
 const parseDecimalInput = (raw: string): number => {
   const normalized = raw.trim().replace(',', '.');
@@ -38,10 +50,11 @@ const parseDecimalInput = (raw: string): number => {
 
 const TIPOS_MATERIAL = ['TECIDO', 'LONA', 'TOTEM', 'PAPEL', 'ADESIVO', 'FILAMENTO'];
 
-export default function GestaoMateriais() {
+export default function GestaoMateriais({ embedded = false }: GestaoMateriaisProps) {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [materiais, setMateriais] = useState<Material[]>([]);
+  const [sgeStatus, setSgeStatus] = useState<SgeStatusInfo | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [stockFilter, setStockFilter] = useState<StockFilter>('all');
   const [isLoading, setIsLoading] = useState(false);
@@ -54,6 +67,9 @@ export default function GestaoMateriais() {
   const [adjustAmount, setAdjustAmount] = useState('');
   const [adjustMotivo, setAdjustMotivo] = useState('');
   const [isAdjusting, setIsAdjusting] = useState(false);
+  const [sgeLinkTarget, setSgeLinkTarget] = useState<Material | null>(null);
+  const [sgeLinkValue, setSgeLinkValue] = useState('');
+  const [isLinkingSge, setIsLinkingSge] = useState(false);
   const sessionToken = useAuthStore((state) => state.sessionToken);
 
   const [form, setForm] = useState({
@@ -80,8 +96,16 @@ export default function GestaoMateriais() {
         return;
       }
 
-      const data = await getMateriais(sessionToken);
+      const [data, statusData] = await Promise.all([
+        getMateriais(sessionToken),
+        typeof resourcesApi.getSgeStatus === 'function'
+          ? resourcesApi.getSgeStatus().catch(() => null)
+          : Promise.resolve(null),
+      ]);
       setMateriais(data);
+      if (statusData) {
+        setSgeStatus(statusData);
+      }
     } catch (error) {
       toast({
         title: 'Erro',
@@ -293,54 +317,213 @@ export default function GestaoMateriais() {
     }
   };
 
+  const handleOpenSgeLink = (material: Material) => {
+    setSgeLinkTarget(material);
+    setSgeLinkValue(material.sge_produto_id ? String(material.sge_produto_id) : '');
+  };
+
+  const handleSaveSgeLink = async (overrideValue?: string) => {
+    if (!sgeLinkTarget || !sessionToken) return;
+    const raw = (overrideValue ?? sgeLinkValue).trim();
+    let parsedId: number | null = null;
+    if (raw !== '') {
+      const n = Number.parseInt(raw, 10);
+      if (!Number.isFinite(n) || n <= 0) {
+        toast({
+          title: 'ID inválido',
+          description: 'Informe um ID numérico positivo do produto no SGE (ex.: 17).',
+          variant: 'destructive',
+        });
+        return;
+      }
+      parsedId = n;
+    }
+
+    setIsLinkingSge(true);
+    try {
+      await updateMaterial(sessionToken, {
+        id: sgeLinkTarget.id,
+        nome: sgeLinkTarget.nome,
+        tipo: sgeLinkTarget.tipo,
+        valor_metro: Number(sgeLinkTarget.valor_metro ?? 0),
+        estoque_metros: Number(sgeLinkTarget.estoque_metros ?? 0),
+        estoque_minimo: Number(sgeLinkTarget.estoque_minimo ?? 0),
+        sge_produto_id: parsedId,
+        ativo: sgeLinkTarget.ativo,
+        observacao: sgeLinkTarget.observacao || '',
+      });
+      toast({
+        title: parsedId ? 'Vínculo SGE salvo' : 'Vínculo SGE removido',
+        description: parsedId
+          ? `${sgeLinkTarget.nome} vinculado ao produto SGE #${parsedId}.`
+          : `${sgeLinkTarget.nome} desvinculado do SGE.`,
+      });
+      setSgeLinkTarget(null);
+      await loadMateriais();
+    } catch {
+      toast({
+        title: 'Erro ao vincular SGE',
+        description: 'Não foi possível atualizar o vínculo com o SGE.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsLinkingSge(false);
+    }
+  };
+
   const stockCounts = materiais.reduce(
     (acc, m) => {
       if (!m.ativo) return acc;
+      acc.active += 1;
+      if (m.sge_produto_id) acc.sgeLinked += 1;
+      else acc.sgeUnlinked += 1;
       const saldo = Number(m.estoque_metros ?? 0);
       const minimo = Number(m.estoque_minimo ?? 0);
       if (saldo <= 1e-9) acc.zero += 1;
       else if (minimo > 0 && saldo <= minimo + 1e-9) acc.low += 1;
       return acc;
     },
-    { zero: 0, low: 0 }
+    { zero: 0, low: 0, active: 0, sgeLinked: 0, sgeUnlinked: 0 }
   );
 
   const filteredMateriais = materiais.filter((material) => {
     const matchesSearch =
       material.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      material.tipo.toLowerCase().includes(searchTerm.toLowerCase());
+      material.tipo.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (material.sge_produto_id ? `sge #${material.sge_produto_id}`.includes(searchTerm.toLowerCase()) : false);
     if (!matchesSearch) return false;
 
     const saldo = Number(material.estoque_metros ?? 0);
     const minimo = Number(material.estoque_minimo ?? 0);
     if (stockFilter === 'zero') return material.ativo && saldo <= 1e-9;
     if (stockFilter === 'low') return material.ativo && (saldo <= 1e-9 || (minimo > 0 && saldo <= minimo + 1e-9));
+    if (stockFilter === 'sge_linked') return material.ativo && Boolean(material.sge_produto_id);
+    if (stockFilter === 'sge_unlinked') return material.ativo && !material.sge_produto_id;
     return true;
   });
 
-  return (
-    <div className="space-y-4 p-6">
-      <Button
-        variant="ghost"
-        onClick={() => navigate('/dashboard/admin')}
-        className="gap-2 mb-4"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Voltar para Admin
-      </Button>
+  const sgeActiveAndReady = Boolean(sgeStatus?.enabled && sgeStatus?.token_configured);
 
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold flex items-center gap-2">
-            <Package className="h-8 w-8 text-primary" />
-            Gestão de Materiais
-          </h1>
-          <p className="text-muted-foreground">Gerencie materiais, tecidos e lonas</p>
-        </div>
-        <Button onClick={() => handleOpenModal()} className="gap-2">
-          <Plus className="h-4 w-4" />
-          Novo Material
-        </Button>
+  return (
+    <div className={embedded ? 'space-y-4' : 'space-y-4 p-6'}>
+      {!embedded && (
+        <>
+          <Button
+            variant="ghost"
+            onClick={() => navigate('/dashboard/admin')}
+            className="gap-2 mb-2"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Voltar para Admin
+          </Button>
+
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-3xl font-bold flex items-center gap-2">
+                <Package className="h-8 w-8 text-primary" />
+                Gestão de Materiais
+              </h1>
+              <p className="text-muted-foreground">Gerencie materiais, estoque e vínculo com o SGE</p>
+            </div>
+            <Button onClick={() => handleOpenModal()} className="gap-2">
+              <Plus className="h-4 w-4" />
+              Novo Material
+            </Button>
+          </div>
+        </>
+      )}
+
+      {/* Card de Status da Integração com o SGE */}
+      <Card className="border-primary/20 bg-card/80">
+        <CardContent className="py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Link2 className="h-4 w-4 text-primary" />
+              <span className="font-semibold text-sm">Integração automática com SGE</span>
+              {sgeStatus ? (
+                sgeActiveAndReady ? (
+                  <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white gap-1 text-xs">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Ativa
+                  </Badge>
+                ) : sgeStatus.enabled ? (
+                  <Badge className="bg-amber-500 hover:bg-amber-500 text-white gap-1 text-xs">
+                    <AlertTriangle className="h-3 w-3" />
+                    Token SGE pendente
+                  </Badge>
+                ) : (
+                  <Badge variant="secondary" className="gap-1 text-xs">
+                    <XCircle className="h-3 w-3" />
+                    Desativada na API
+                  </Badge>
+                )
+              ) : null}
+              <Badge variant="outline" className="text-xs font-mono">
+                {stockCounts.sgeLinked} de {stockCounts.active} ativos vinculados
+              </Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Para plugar um material ao seu estoque externo ({sgeStatus?.base_url || 'https://sge.finderbit.com.br'}), clique em{' '}
+              <strong>Vincular SGE</strong> na tabela e informe o ID da URL <code>/app/produtos/&lt;id&gt;</code>.
+              {sgeStatus && !sgeActiveAndReady && (
+                <span>
+                  {' '}Para ativar a baixa automática em produção, defina <code>SGE_AUTO_CONSUMO_ENABLED=true</code> e{' '}
+                  <code>SGE_CONSUMO_TOKEN</code> no <code>.env</code> da API.
+                </span>
+              )}
+            </p>
+          </div>
+          {embedded && (
+            <Button onClick={() => handleOpenModal()} className="gap-2 shrink-0">
+              <Plus className="h-4 w-4" />
+              Novo Material
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Resumo rápido clicável */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => setStockFilter('all')}
+          className={`text-left rounded-lg border p-3 transition-colors ${
+            stockFilter === 'all' ? 'border-primary bg-primary/5' : 'bg-card hover:bg-muted/50'
+          }`}
+        >
+          <div className="text-xs text-muted-foreground">Total de Materiais</div>
+          <div className="text-2xl font-bold mt-0.5">{materiais.length}</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setStockFilter('sge_linked')}
+          className={`text-left rounded-lg border p-3 transition-colors ${
+            stockFilter === 'sge_linked' ? 'border-emerald-600 bg-emerald-500/5' : 'bg-card hover:bg-muted/50'
+          }`}
+        >
+          <div className="text-xs text-muted-foreground">Vinculados ao SGE</div>
+          <div className="text-2xl font-bold text-emerald-600 mt-0.5">{stockCounts.sgeLinked}</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setStockFilter('sge_unlinked')}
+          className={`text-left rounded-lg border p-3 transition-colors ${
+            stockFilter === 'sge_unlinked' ? 'border-amber-500 bg-amber-500/5' : 'bg-card hover:bg-muted/50'
+          }`}
+        >
+          <div className="text-xs text-muted-foreground">Sem vínculo SGE</div>
+          <div className="text-2xl font-bold text-amber-600 mt-0.5">{stockCounts.sgeUnlinked}</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setStockFilter('low')}
+          className={`text-left rounded-lg border p-3 transition-colors ${
+            stockFilter === 'low' || stockFilter === 'zero' ? 'border-destructive bg-destructive/5' : 'bg-card hover:bg-muted/50'
+          }`}
+        >
+          <div className="text-xs text-muted-foreground">Abaixo do mínimo / Zerados</div>
+          <div className="text-2xl font-bold text-destructive mt-0.5">{stockCounts.low + stockCounts.zero}</div>
+        </button>
       </div>
 
       <Card>
@@ -363,6 +546,22 @@ export default function GestaoMateriais() {
                 onClick={() => setStockFilter('all')}
               >
                 Todos ({materiais.length})
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={stockFilter === 'sge_linked' ? 'default' : 'outline'}
+                onClick={() => setStockFilter('sge_linked')}
+              >
+                Vinculados SGE ({stockCounts.sgeLinked})
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={stockFilter === 'sge_unlinked' ? 'default' : 'outline'}
+                onClick={() => setStockFilter('sge_unlinked')}
+              >
+                Sem vínculo SGE ({stockCounts.sgeUnlinked})
               </Button>
               <Button
                 type="button"
@@ -392,6 +591,7 @@ export default function GestaoMateriais() {
                 <TableRow>
                   <TableHead>Nome</TableHead>
                   <TableHead>Tipo</TableHead>
+                  <TableHead>Vínculo SGE</TableHead>
                   <TableHead className="text-right">Valor/m²</TableHead>
                   <TableHead className="text-right">Estoque (m)</TableHead>
                   <TableHead className="text-right">Mínimo (m)</TableHead>
@@ -402,7 +602,7 @@ export default function GestaoMateriais() {
               <TableBody>
                 {filteredMateriais.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center text-muted-foreground">
+                    <TableCell colSpan={8} className="text-center text-muted-foreground">
                       Nenhum material encontrado
                     </TableCell>
                   </TableRow>
@@ -417,11 +617,6 @@ export default function GestaoMateriais() {
                       <TableCell className="font-medium">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span>{material.nome}</span>
-                          {material.sge_produto_id ? (
-                            <Badge variant="secondary" className="text-[10px]">
-                              SGE #{material.sge_produto_id}
-                            </Badge>
-                          ) : null}
                           {isZero && (
                             <Badge variant="destructive" className="text-[10px]">
                               Zerado
@@ -437,6 +632,33 @@ export default function GestaoMateriais() {
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline">{material.tipo}</Badge>
+                      </TableCell>
+                      <TableCell>
+                        {material.sge_produto_id ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            className="h-7 px-2 text-xs gap-1"
+                            onClick={() => handleOpenSgeLink(material)}
+                            aria-label={`Editar vínculo SGE de ${material.nome}`}
+                          >
+                            <Link2 className="h-3 w-3 text-emerald-600" />
+                            SGE #{material.sge_produto_id}
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-xs gap-1 text-muted-foreground"
+                            onClick={() => handleOpenSgeLink(material)}
+                            aria-label={`Vincular ${material.nome} ao SGE`}
+                          >
+                            <Link2 className="h-3 w-3" />
+                            Vincular SGE
+                          </Button>
+                        )}
                       </TableCell>
                       <TableCell className="text-right">
                         R$ {Number(material.valor_metro).toFixed(2).replace('.', ',')}
@@ -683,6 +905,53 @@ export default function GestaoMateriais() {
             </Button>
             <Button onClick={() => void handleConfirmAdjust()} disabled={isAdjusting}>
               {isAdjusting ? 'Salvando...' : 'Aplicar Ajuste'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Rápido de Vínculo SGE */}
+      <Dialog open={Boolean(sgeLinkTarget)} onOpenChange={(open) => !open && setSgeLinkTarget(null)}>
+        <DialogContent className="sm:max-w-[440px]">
+          <DialogHeader>
+            <DialogTitle>Vincular ao SGE — {sgeLinkTarget?.nome}</DialogTitle>
+            <DialogDescription>
+              Informe o ID do produto correspondente no seu sistema de estoque SGE (da URL{' '}
+              <code>/app/produtos/&lt;id&gt;</code>).
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <Label htmlFor="quick-sge-id">ID do Produto no SGE</Label>
+              <Input
+                id="quick-sge-id"
+                type="number"
+                min={1}
+                value={sgeLinkValue}
+                onChange={(e) => setSgeLinkValue(e.target.value)}
+                placeholder="Ex: 17"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            {sgeLinkTarget?.sge_produto_id ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="text-destructive sm:mr-auto"
+                onClick={() => void handleSaveSgeLink('')}
+                disabled={isLinkingSge}
+              >
+                Remover vínculo
+              </Button>
+            ) : null}
+            <Button variant="outline" onClick={() => setSgeLinkTarget(null)} disabled={isLinkingSge}>
+              Cancelar
+            </Button>
+            <Button onClick={() => void handleSaveSgeLink()} disabled={isLinkingSge}>
+              {isLinkingSge ? 'Salvando...' : 'Salvar vínculo'}
             </Button>
           </DialogFooter>
         </DialogContent>
