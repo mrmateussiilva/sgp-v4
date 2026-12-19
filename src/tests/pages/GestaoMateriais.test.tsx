@@ -162,9 +162,8 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
     expect(screen.getByText('Lona Frontlit')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Vincular Lona Frontlit ao SGE' }));
-    fireEvent.change(screen.getByLabelText(/id do produto no sge/i), {
-      target: { value: '23' },
-    });
+    const sgeOptionBtn = await screen.findByRole('button', { name: /#23/i });
+    fireEvent.click(sgeOptionBtn);
     fireEvent.click(screen.getByRole('button', { name: /salvar vínculo/i }));
 
     await waitFor(() => {

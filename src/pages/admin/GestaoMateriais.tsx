@@ -94,6 +94,8 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   const [isAdjusting, setIsAdjusting] = useState(false);
   const [sgeLinkTarget, setSgeLinkTarget] = useState<Material | null>(null);
   const [sgeLinkValue, setSgeLinkValue] = useState('');
+  const [sgeLinkSearch, setSgeLinkSearch] = useState('');
+  const [sgeLinkManualMode, setSgeLinkManualMode] = useState(false);
   const [isLinkingSge, setIsLinkingSge] = useState(false);
   const [sgeProdutos, setSgeProdutos] = useState<SgeProdutoItem[]>([]);
   const [isLoadingSgeProdutos, setIsLoadingSgeProdutos] = useState(false);
@@ -364,6 +366,8 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   const handleOpenSgeLink = (material: Material) => {
     setSgeLinkTarget(material);
     setSgeLinkValue(material.sge_produto_id ? String(material.sge_produto_id) : '');
+    setSgeLinkSearch('');
+    setSgeLinkManualMode(false);
     setSgeProdutosError(null);
     if (typeof resourcesApi.getSgeProdutos === 'function') {
       setIsLoadingSgeProdutos(true);
@@ -1217,53 +1221,102 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
 
       {/* Modal Rápido de Vínculo SGE */}
       <Dialog open={Boolean(sgeLinkTarget)} onOpenChange={(open) => !open && setSgeLinkTarget(null)}>
-        <DialogContent className="sm:max-w-[440px]">
+        <DialogContent className="sm:max-w-[520px]">
           <DialogHeader>
             <DialogTitle>Vincular ao SGE — {sgeLinkTarget?.nome}</DialogTitle>
             <DialogDescription>
-              Informe o ID do produto correspondente no seu sistema de estoque SGE (da URL{' '}
-              <code>/app/produtos/&lt;id&gt;</code>).
+              {sgeProdutos.length > 0 && !sgeLinkManualMode
+                ? 'Selecione o produto correspondente no seu estoque SGE.'
+                : 'Informe o ID do produto correspondente no SGE (da URL /app/produtos/<id>).'}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3">
             {isLoadingSgeProdutos ? (
-              <p className="text-xs text-muted-foreground">Carregando produtos do SGE...</p>
-            ) : sgeProdutos.length > 0 ? (
+              <p className="text-xs text-muted-foreground py-4 text-center">Carregando produtos do SGE...</p>
+            ) : sgeProdutos.length > 0 && !sgeLinkManualMode ? (
               <div className="space-y-2">
-                <Label htmlFor="quick-sge-select">Selecionar produto do SGE</Label>
-                <Select
-                  value={sgeLinkValue || undefined}
-                  onValueChange={(val) => setSgeLinkValue(val)}
-                >
-                  <SelectTrigger id="quick-sge-select">
-                    <SelectValue placeholder="Escolha um produto do SGE..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {sgeProdutos.map((prod) => (
-                      <SelectItem key={prod.id} value={String(prod.id)}>
-                        #{prod.id} — {prod.nome}
-                        {prod.saldo !== undefined ? ` (saldo: ${prod.saldo} ${prod.unidade || ''})` : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Input
+                  placeholder="Buscar produto do SGE por nome ou ID..."
+                  value={sgeLinkSearch}
+                  onChange={(e) => setSgeLinkSearch(e.target.value)}
+                />
+                <div className="max-h-[240px] overflow-y-auto rounded-md border divide-y">
+                  {sgeProdutos
+                    .filter((prod) => {
+                      const term = sgeLinkSearch.trim().toLowerCase();
+                      if (!term) return true;
+                      return (
+                        prod.nome.toLowerCase().includes(term) ||
+                        String(prod.id).includes(term)
+                      );
+                    })
+                    .map((prod) => {
+                      const isSelected = sgeLinkValue === String(prod.id);
+                      return (
+                        <button
+                          key={prod.id}
+                          type="button"
+                          onClick={() => setSgeLinkValue(String(prod.id))}
+                          className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 transition-colors ${
+                            isSelected
+                              ? 'bg-primary/10 border-l-2 border-l-primary font-medium'
+                              : 'hover:bg-muted/60'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate">
+                              <span className="font-mono text-xs text-muted-foreground mr-1.5">#{prod.id}</span>
+                              {prod.nome}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0 text-xs text-muted-foreground">
+                            {prod.saldo !== undefined && (
+                              <span>
+                                {prod.saldo} {prod.unidade || ''}
+                              </span>
+                            )}
+                            {isSelected && <CheckCircle2 className="h-4 w-4 text-primary" />}
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setSgeLinkManualMode(true)}
+                    className="text-xs text-muted-foreground hover:text-foreground underline"
+                  >
+                    Digitar ID manualmente
+                  </button>
+                </div>
               </div>
-            ) : sgeProdutosError ? (
-              <p className="text-xs text-amber-600">{sgeProdutosError}</p>
-            ) : null}
-
-            <div className="space-y-2">
-              <Label htmlFor="quick-sge-id">ID do Produto no SGE</Label>
-              <Input
-                id="quick-sge-id"
-                type="number"
-                min={1}
-                value={sgeLinkValue}
-                onChange={(e) => setSgeLinkValue(e.target.value)}
-                placeholder="Ex: 17"
-              />
-            </div>
+            ) : (
+              <div className="space-y-2">
+                {sgeProdutosError ? (
+                  <p className="text-xs text-amber-600">{sgeProdutosError}</p>
+                ) : null}
+                <Label htmlFor="quick-sge-id">ID do Produto no SGE</Label>
+                <Input
+                  id="quick-sge-id"
+                  type="number"
+                  min={1}
+                  value={sgeLinkValue}
+                  onChange={(e) => setSgeLinkValue(e.target.value)}
+                  placeholder="Ex: 17"
+                />
+                {sgeProdutos.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSgeLinkManualMode(false)}
+                    className="text-xs text-muted-foreground hover:text-foreground underline"
+                  >
+                    Voltar para a lista do SGE
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <DialogFooter className="flex-col sm:flex-row gap-2">
