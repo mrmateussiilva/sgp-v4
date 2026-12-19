@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search, Edit, Trash2, Package, ArrowLeft, AlertTriangle, ArrowUpDown, Link2, CheckCircle2, XCircle, Download } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Package, ArrowLeft, AlertTriangle, ArrowUpDown, Link2, CheckCircle2, XCircle, Download, CalendarCheck } from 'lucide-react';
+import { getLocalDateString } from '@/hooks/useToday';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -36,6 +37,17 @@ interface SgeStatusInfo {
   base_url: string;
   materiais_vinculados: number;
   materiais_ativos: number;
+  auto_consumo_por_pedido?: boolean;
+}
+
+interface SgeDailyPreview {
+  data: string;
+  total_pedidos_dia: number;
+  pedidos_pendentes_count: number;
+  pedidos_ja_descontados_count: number;
+  pedidos_pendentes: Array<{ id: number; numero: string; cliente: string }>;
+  itens: Array<{ produto_id: number; quantidade: string; materiais: string[] }>;
+  pode_descontar: boolean;
 }
 
 interface GestaoMateriaisProps {
@@ -48,7 +60,17 @@ const parseDecimalInput = (raw: string): number => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
-const TIPOS_MATERIAL = ['TECIDO', 'LONA', 'TOTEM', 'PAPEL', 'ADESIVO', 'FILAMENTO'];
+const TIPOS_MATERIAL = ['TECIDO', 'LONA', 'TOTEM', 'PAPEL', 'ADESIVO', 'FILAMENTO', 'TINTA', 'AVIAMENTO', 'OUTROS'];
+const PRODUCTION_TIPOS = new Set(['TECIDO', 'LONA', 'TOTEM', 'PAPEL', 'ADESIVO', 'FILAMENTO']);
+
+interface SgeProdutoItem {
+  id: number;
+  nome: string;
+  unidade?: string;
+  saldo?: string | number;
+  tipo_sugerido?: string;
+  ja_importado?: boolean;
+}
 
 export default function GestaoMateriais({ embedded = false }: GestaoMateriaisProps) {
   const { toast } = useToast();
@@ -57,6 +79,9 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   const [sgeStatus, setSgeStatus] = useState<SgeStatusInfo | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [stockFilter, setStockFilter] = useState<StockFilter>('all');
+  const [tipoFilter, setTipoFilter] = useState<string>('all');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [isLoading, setIsLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -70,10 +95,21 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   const [sgeLinkTarget, setSgeLinkTarget] = useState<Material | null>(null);
   const [sgeLinkValue, setSgeLinkValue] = useState('');
   const [isLinkingSge, setIsLinkingSge] = useState(false);
-  const [sgeProdutos, setSgeProdutos] = useState<Array<{ id: number; nome: string; unidade?: string; saldo?: string | number }>>([]);
+  const [sgeProdutos, setSgeProdutos] = useState<SgeProdutoItem[]>([]);
   const [isLoadingSgeProdutos, setIsLoadingSgeProdutos] = useState(false);
   const [sgeProdutosError, setSgeProdutosError] = useState<string | null>(null);
   const [isImportingSge, setIsImportingSge] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importSearch, setImportSearch] = useState('');
+  const [importSelected, setImportSelected] = useState<Record<number, boolean>>({});
+  const [importTipos, setImportTipos] = useState<Record<number, string>>({});
+  const [isUpdatingSgeConfig, setIsUpdatingSgeConfig] = useState(false);
+  const [showDailyModal, setShowDailyModal] = useState(false);
+  const [dailyDate, setDailyDate] = useState(() => getLocalDateString());
+  const [dailyPreview, setDailyPreview] = useState<SgeDailyPreview | null>(null);
+  const [isLoadingDaily, setIsLoadingDaily] = useState(false);
+  const [isApplyingDaily, setIsApplyingDaily] = useState(false);
+  const [dailyError, setDailyError] = useState<string | null>(null);
   const sessionToken = useAuthStore((state) => state.sessionToken);
 
   const [form, setForm] = useState({
@@ -91,6 +127,10 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   useEffect(() => {
     loadMateriais();
   }, []);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, stockFilter, tipoFilter, pageSize]);
 
   const loadMateriais = async () => {
     setIsLoading(true);
@@ -339,24 +379,143 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   };
 
   const handleImportSge = async () => {
+    if (typeof resourcesApi.getSgeProdutos !== 'function') return;
+    setShowImportModal(true);
+    setImportSearch('');
+    setSgeProdutosError(null);
+    setIsLoadingSgeProdutos(true);
+    try {
+      const prods = await resourcesApi.getSgeProdutos();
+      setSgeProdutos(prods);
+      const nextSelected: Record<number, boolean> = {};
+      const nextTipos: Record<number, string> = {};
+      for (const p of prods) {
+        const suggested = (p.tipo_sugerido || 'OUTROS').toUpperCase();
+        nextTipos[p.id] = TIPOS_MATERIAL.includes(suggested) ? suggested : 'OUTROS';
+        nextSelected[p.id] = PRODUCTION_TIPOS.has(nextTipos[p.id]);
+      }
+      setImportTipos(nextTipos);
+      setImportSelected(nextSelected);
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      setSgeProdutosError(typeof detail === 'string' ? detail : 'Não foi possível consultar os produtos do SGE.');
+    } finally {
+      setIsLoadingSgeProdutos(false);
+    }
+  };
+
+  const handleConfirmImportSge = async () => {
     if (typeof resourcesApi.importarProdutosSge !== 'function') return;
+    const itens = sgeProdutos
+      .filter((p) => importSelected[p.id])
+      .map((p) => ({
+        id: p.id,
+        tipo: importTipos[p.id] || p.tipo_sugerido || 'OUTROS',
+      }));
+    if (itens.length === 0) {
+      toast({
+        title: 'Nenhum item selecionado',
+        description: 'Marque ao menos um produto do SGE para importar.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     setIsImportingSge(true);
     try {
-      const res = await resourcesApi.importarProdutosSge();
+      const res = await resourcesApi.importarProdutosSge(itens);
       toast({
         title: 'Importação do SGE concluída',
-        description: `${res.criados} criados, ${res.atualizados} atualizados (${res.total_sge} produtos no SGE).`,
+        description: `${res.criados} criados, ${res.atualizados} atualizados (${itens.length} selecionados).`,
       });
+      setShowImportModal(false);
       await loadMateriais();
     } catch (err: unknown) {
       const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
       toast({
         title: 'Falha ao importar do SGE',
-        description: typeof detail === 'string' ? detail : 'Não foi possível consultar os produtos do SGE.',
+        description: typeof detail === 'string' ? detail : 'Não foi possível importar os produtos do SGE.',
         variant: 'destructive',
       });
     } finally {
       setIsImportingSge(false);
+    }
+  };
+
+  const handleToggleAutoPorPedido = async (checked: boolean) => {
+    if (typeof resourcesApi.updateSgeConfig !== 'function') return;
+    setIsUpdatingSgeConfig(true);
+    try {
+      const res = await resourcesApi.updateSgeConfig(checked);
+      setSgeStatus((prev) =>
+        prev ? { ...prev, auto_consumo_por_pedido: res.auto_consumo_por_pedido } : prev
+      );
+      toast({
+        title: res.auto_consumo_por_pedido
+          ? 'Baixa automática por pedido ativada'
+          : 'Baixa automática por pedido desativada',
+        description: res.auto_consumo_por_pedido
+          ? 'Cada pedido criado será descontado na hora no SGE.'
+          : 'Os pedidos não descontam na hora — use "Descontar gastos do dia" no fim do expediente.',
+      });
+    } catch {
+      toast({
+        title: 'Erro ao salvar configuração',
+        description: 'Não foi possível atualizar o modo de baixa no SGE.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsUpdatingSgeConfig(false);
+    }
+  };
+
+  const loadDailyPreview = async (targetDate: string) => {
+    if (typeof resourcesApi.getSgeFechamentoDia !== 'function') return;
+    setIsLoadingDaily(true);
+    setDailyError(null);
+    try {
+      const data = await resourcesApi.getSgeFechamentoDia(targetDate);
+      setDailyPreview(data);
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      setDailyError(typeof detail === 'string' ? detail : 'Não foi possível carregar o consumo do dia.');
+    } finally {
+      setIsLoadingDaily(false);
+    }
+  };
+
+  const handleOpenDailyModal = () => {
+    const today = getLocalDateString();
+    setDailyDate(today);
+    setShowDailyModal(true);
+    void loadDailyPreview(today);
+  };
+
+  const handleConfirmDailyFechamento = async () => {
+    if (typeof resourcesApi.executarSgeFechamentoDia !== 'function') return;
+    setIsApplyingDaily(true);
+    setDailyError(null);
+    try {
+      const res = await resourcesApi.executarSgeFechamentoDia(dailyDate);
+      toast({
+        title: 'Baixa diária concluída no SGE',
+        description: res.referencia
+          ? `${res.pedidos_processados} pedido(s) descontados (Ref.: ${res.referencia}).`
+          : res.mensagem,
+      });
+      setShowDailyModal(false);
+      await loadMateriais();
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      const msg = typeof detail === 'string' ? detail : 'Não foi possível executar a baixa diária no SGE.';
+      setDailyError(msg);
+      toast({
+        title: 'Falha na baixa diária',
+        description: msg,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsApplyingDaily(false);
     }
   };
 
@@ -425,6 +584,8 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   );
 
   const filteredMateriais = materiais.filter((material) => {
+    if (tipoFilter !== 'all' && material.tipo.toUpperCase() !== tipoFilter) return false;
+
     const matchesSearch =
       material.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
       material.tipo.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -439,6 +600,11 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
     if (stockFilter === 'sge_unlinked') return material.ativo && !material.sge_produto_id;
     return true;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filteredMateriais.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * pageSize;
+  const paginatedMateriais = filteredMateriais.slice(startIndex, startIndex + pageSize);
 
   const sgeActiveAndReady = Boolean(sgeStatus?.enabled && sgeStatus?.token_configured);
 
@@ -510,8 +676,33 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                 </span>
               )}
             </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Checkbox
+                id="sge-auto-por-pedido"
+                checked={Boolean(sgeStatus?.auto_consumo_por_pedido)}
+                disabled={isUpdatingSgeConfig || !sgeStatus}
+                onCheckedChange={(checked) => void handleToggleAutoPorPedido(Boolean(checked))}
+              />
+              <label htmlFor="sge-auto-por-pedido" className="text-xs font-medium cursor-pointer">
+                Descontar automaticamente ao criar/confirmar cada pedido
+              </label>
+              {sgeStatus && !sgeStatus.auto_consumo_por_pedido && (
+                <Badge variant="outline" className="text-[11px] text-amber-700 border-amber-300 bg-amber-50">
+                  Modo Fechamento Diário (desconto manual no fim do dia)
+                </Badge>
+              )}
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleOpenDailyModal}
+              className="gap-2"
+            >
+              <CalendarCheck className="h-4 w-4" />
+              Descontar gastos do dia
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -587,6 +778,19 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="max-w-sm"
               />
+              <Select value={tipoFilter} onValueChange={setTipoFilter}>
+                <SelectTrigger className="w-[160px]" aria-label="Filtrar por tipo de material">
+                  <SelectValue placeholder="Tipo" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos os tipos</SelectItem>
+                  {TIPOS_MATERIAL.map((tipo) => (
+                    <SelectItem key={tipo} value={tipo}>
+                      {tipo}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -632,39 +836,41 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
             </div>
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
           {isLoading && materiais.length === 0 ? (
             <div className="text-center py-8">Carregando...</div>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Nome</TableHead>
-                  <TableHead>Tipo</TableHead>
-                  <TableHead>Vínculo SGE</TableHead>
-                  <TableHead className="text-right">Valor/m²</TableHead>
-                  <TableHead className="text-right">Estoque (m)</TableHead>
-                  <TableHead className="text-right">Mínimo (m)</TableHead>
-                  <TableHead className="text-center">Status</TableHead>
-                  <TableHead className="text-right">Ações</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredMateriais.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={8} className="text-center text-muted-foreground">
-                      Nenhum material encontrado
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredMateriais.map((material) => {
-                    const saldo = Number(material.estoque_metros ?? 0);
-                    const minimo = Number(material.estoque_minimo ?? 0);
-                    const isZero = material.ativo && saldo <= 1e-9;
-                    const isLow = material.ativo && !isZero && minimo > 0 && saldo <= minimo + 1e-9;
-                    return (
-                    <TableRow key={material.id}>
-                      <TableCell className="font-medium">
+            <>
+              <div className="max-h-[540px] overflow-auto rounded-md border">
+                <Table>
+                  <TableHeader className="sticky top-0 bg-card z-10 shadow-xs">
+                    <TableRow>
+                      <TableHead>Nome</TableHead>
+                      <TableHead>Tipo</TableHead>
+                      <TableHead>Vínculo SGE</TableHead>
+                      <TableHead className="text-right">Valor/m²</TableHead>
+                      <TableHead className="text-right">Estoque (m)</TableHead>
+                      <TableHead className="text-right">Mínimo (m)</TableHead>
+                      <TableHead className="text-center">Status</TableHead>
+                      <TableHead className="text-right">Ações</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {paginatedMateriais.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
+                          Nenhum material encontrado
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      paginatedMateriais.map((material) => {
+                        const saldo = Number(material.estoque_metros ?? 0);
+                        const minimo = Number(material.estoque_minimo ?? 0);
+                        const isZero = material.ativo && saldo <= 1e-9;
+                        const isLow = material.ativo && !isZero && minimo > 0 && saldo <= minimo + 1e-9;
+                        return (
+                        <TableRow key={material.id}>
+                          <TableCell className="font-medium py-2.5">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span>{material.nome}</span>
                           {isZero && (
@@ -765,6 +971,55 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                 )}
               </TableBody>
             </Table>
+              </div>
+
+              {filteredMateriais.length > 0 && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-2">
+                    <span>
+                      Mostrando {startIndex + 1}–{Math.min(startIndex + pageSize, filteredMateriais.length)} de{' '}
+                      {filteredMateriais.length} materiais
+                    </span>
+                    <Select value={String(pageSize)} onValueChange={(v) => setPageSize(Number(v))}>
+                      <SelectTrigger className="w-[95px] h-8 text-xs" aria-label="Itens por página">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {[10, 15, 25, 50].map((size) => (
+                          <SelectItem key={size} value={String(size)} className="text-xs">
+                            {size} / pág
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={safePage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    >
+                      Anterior
+                    </Button>
+                    <span>
+                      Página {safePage} de {totalPages}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    >
+                      Próxima
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </CardContent>
       </Card>
@@ -1028,6 +1283,206 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
             </Button>
             <Button onClick={() => void handleSaveSgeLink()} disabled={isLinkingSge}>
               {isLinkingSge ? 'Salvando...' : 'Salvar vínculo'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Importação Seletiva do SGE */}
+      <Dialog open={showImportModal} onOpenChange={(open) => !isImportingSge && setShowImportModal(open)}>
+        <DialogContent className="sm:max-w-[760px] max-h-[85vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle>Importar Produtos do SGE</DialogTitle>
+            <DialogDescription>
+              Materiais de produção (Tecido, Lona, Adesivo, Totem, Papel, Filamento) vêm pré-selecionados.
+              Insumos como Tinta e Aviamento ficam desmarcados para não poluir os tipos de produção, mas você pode ajustar o tipo ou marcar qualquer item.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <Input
+              placeholder="Filtrar produtos do SGE..."
+              value={importSearch}
+              onChange={(e) => setImportSearch(e.target.value)}
+              className="sm:max-w-xs"
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const next: Record<number, boolean> = {};
+                  for (const p of sgeProdutos) {
+                    const t = importTipos[p.id] || p.tipo_sugerido || 'OUTROS';
+                    next[p.id] = PRODUCTION_TIPOS.has(t);
+                  }
+                  setImportSelected(next);
+                }}
+              >
+                Apenas produção
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const next: Record<number, boolean> = {};
+                  for (const p of sgeProdutos) next[p.id] = true;
+                  setImportSelected(next);
+                }}
+              >
+                Selecionar todos
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setImportSelected({})}
+              >
+                Limpar
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto border rounded-md divide-y min-h-[240px]">
+            {isLoadingSgeProdutos ? (
+              <div className="p-6 text-center text-sm text-muted-foreground">Carregando produtos do SGE...</div>
+            ) : sgeProdutosError ? (
+              <div className="p-6 text-center text-sm text-destructive">{sgeProdutosError}</div>
+            ) : (
+              sgeProdutos
+                .filter((p) => p.nome.toLowerCase().includes(importSearch.toLowerCase()))
+                .map((prod) => {
+                  const checked = Boolean(importSelected[prod.id]);
+                  const tipoVal = importTipos[prod.id] || 'OUTROS';
+                  return (
+                    <div key={prod.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                      <label className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(v) =>
+                            setImportSelected((prev) => ({ ...prev, [prod.id]: Boolean(v) }))
+                          }
+                        />
+                        <div className="min-w-0">
+                          <div className="font-medium truncate">
+                            #{prod.id} — {prod.nome}
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            Saldo SGE: {prod.saldo ?? 0} {prod.unidade || ''}
+                            {prod.ja_importado ? ' • Já vinculado no SGP' : ''}
+                          </div>
+                        </div>
+                      </label>
+                      <Select
+                        value={tipoVal}
+                        onValueChange={(val) => setImportTipos((prev) => ({ ...prev, [prod.id]: val }))}
+                      >
+                        <SelectTrigger className="w-[140px] h-8 text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {TIPOS_MATERIAL.map((tipo) => (
+                            <SelectItem key={tipo} value={tipo} className="text-xs">
+                              {tipo}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  );
+                })
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowImportModal(false)} disabled={isImportingSge}>
+              Cancelar
+            </Button>
+            <Button onClick={() => void handleConfirmImportSge()} disabled={isImportingSge || isLoadingSgeProdutos}>
+              {isImportingSge
+                ? 'Importando...'
+                : `Importar Selecionados (${Object.values(importSelected).filter(Boolean).length})`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Fechamento Diário de Materiais (SGE) */}
+      <Dialog open={showDailyModal} onOpenChange={(open) => !isApplyingDaily && setShowDailyModal(open)}>
+        <DialogContent className="sm:max-w-[660px] max-h-[85vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle>Descontar Materiais Gastos no Dia (SGE)</DialogTitle>
+            <DialogDescription>
+              Consolida todos os pedidos não cancelados do dia selecionado que ainda não foram baixados no SGE e envia em um único lote.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Label htmlFor="daily-sge-date" className="text-xs font-medium">
+                Data dos pedidos:
+              </Label>
+              <Input
+                id="daily-sge-date"
+                type="date"
+                value={dailyDate}
+                onChange={(e) => {
+                  setDailyDate(e.target.value);
+                  if (e.target.value) void loadDailyPreview(e.target.value);
+                }}
+                className="w-[160px]"
+              />
+            </div>
+            {dailyPreview && (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Badge variant="outline">{dailyPreview.pedidos_pendentes_count} pendente(s)</Badge>
+                <Badge variant="secondary">{dailyPreview.pedidos_ja_descontados_count} já descontado(s)</Badge>
+              </div>
+            )}
+          </div>
+
+          <div className="flex-1 overflow-y-auto border rounded-md min-h-[180px]">
+            {isLoadingDaily ? (
+              <div className="p-6 text-center text-sm text-muted-foreground">Calculando consumo do dia...</div>
+            ) : dailyError ? (
+              <div className="p-4 text-sm text-destructive">{dailyError}</div>
+            ) : !dailyPreview || dailyPreview.itens.length === 0 ? (
+              <div className="p-6 text-center text-sm text-muted-foreground">
+                Nenhum material pendente para descontar em {dailyDate.split('-').reverse().join('/')}.
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Produto SGE</TableHead>
+                    <TableHead>Materiais no SGP</TableHead>
+                    <TableHead className="text-right">Quantidade a descontar</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {dailyPreview.itens.map((item) => (
+                    <TableRow key={item.produto_id}>
+                      <TableCell className="font-mono text-xs">SGE #{item.produto_id}</TableCell>
+                      <TableCell className="text-sm">{item.materiais.join(', ') || '—'}</TableCell>
+                      <TableCell className="text-right font-semibold">{item.quantidade}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowDailyModal(false)} disabled={isApplyingDaily}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={() => void handleConfirmDailyFechamento()}
+              disabled={isApplyingDaily || isLoadingDaily || !dailyPreview?.pode_descontar}
+            >
+              {isApplyingDaily ? 'Descontando no SGE...' : 'Confirmar Desconto do Dia no SGE'}
             </Button>
           </DialogFooter>
         </DialogContent>

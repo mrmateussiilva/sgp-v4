@@ -20,6 +20,9 @@ vi.mock('@/api/endpoints/resources', () => ({
     getSgeStatus: vi.fn(),
     getSgeProdutos: vi.fn(),
     importarProdutosSge: vi.fn(),
+    updateSgeConfig: vi.fn(),
+    getSgeFechamentoDia: vi.fn(),
+    executarSgeFechamentoDia: vi.fn(),
   },
 }));
 
@@ -63,15 +66,37 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
       base_url: 'https://sge.finderbit.com.br',
       materiais_vinculados: 1,
       materiais_ativos: 3,
+      auto_consumo_por_pedido: false,
+    });
+    vi.mocked(resourcesApi.updateSgeConfig).mockResolvedValue({
+      auto_consumo_por_pedido: true,
+    });
+    vi.mocked(resourcesApi.getSgeFechamentoDia).mockResolvedValue({
+      data: '2026-12-18',
+      total_pedidos_dia: 2,
+      pedidos_pendentes_count: 2,
+      pedidos_ja_descontados_count: 0,
+      pedidos_pendentes: [{ id: 1, numero: '1001', cliente: 'Cliente A' }],
+      itens: [{ produto_id: 17, quantidade: '12.5', materiais: ['Tactel Premium'] }],
+      pode_descontar: true,
+    });
+    vi.mocked(resourcesApi.executarSgeFechamentoDia).mockResolvedValue({
+      ok: true,
+      referencia: 'SGP-DIA-2026-12-18',
+      pedidos_processados: 2,
+      itens: [{ produto_id: 17, quantidade: '12.5', materiais: ['Tactel Premium'] }],
+      movimentacao_ids: [801],
+      mensagem: 'Baixa diária concluída',
     });
     vi.mocked(resourcesApi.getSgeProdutos).mockResolvedValue([
-      { id: 17, nome: 'Tactel Premium', unidade: 'M', saldo: '50' },
-      { id: 23, nome: 'Lona Frontlit', unidade: 'M', saldo: '30' },
+      { id: 17, nome: 'Tactel Premium', unidade: 'M', saldo: '50', tipo_sugerido: 'TECIDO' },
+      { id: 23, nome: 'Lona Frontlit', unidade: 'M', saldo: '30', tipo_sugerido: 'LONA' },
+      { id: 26, nome: 'BLACK SOLVENTE', unidade: 'L', saldo: '3', tipo_sugerido: 'TINTA' },
     ]);
     vi.mocked(resourcesApi.importarProdutosSge).mockResolvedValue({
-      criados: 1,
-      atualizados: 1,
-      total_sge: 2,
+      criados: 2,
+      atualizados: 0,
+      total_sge: 3,
     });
   });
 
@@ -153,9 +178,59 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: /importar do sge/i }));
+    const confirmImportBtn = await screen.findByRole('button', { name: /importar selecionados \(2\)/i });
+    fireEvent.click(confirmImportBtn);
+
     await waitFor(() => {
-      expect(resourcesApi.importarProdutosSge).toHaveBeenCalledTimes(1);
+      expect(resourcesApi.importarProdutosSge).toHaveBeenCalledWith([
+        { id: 17, tipo: 'TECIDO' },
+        { id: 23, tipo: 'LONA' },
+      ]);
     });
+
+    // Alterna checkbox de desconto automático por pedido
+    const autoCheckbox = screen.getByRole('checkbox', {
+      name: /descontar automaticamente ao criar\/confirmar cada pedido/i,
+    });
+    fireEvent.click(autoCheckbox);
+    await waitFor(() => {
+      expect(resourcesApi.updateSgeConfig).toHaveBeenCalledWith(true);
+    });
+
+    // Abre modal de fechamento diário e confirma
+    fireEvent.click(screen.getByRole('button', { name: /descontar gastos do dia/i }));
+    const confirmDailyBtn = await screen.findByRole('button', {
+      name: /confirmar desconto do dia no sge/i,
+    });
+    await waitFor(() => expect(confirmDailyBtn).not.toBeDisabled());
+    fireEvent.click(confirmDailyBtn);
+    await waitFor(() => {
+      expect(resourcesApi.executarSgeFechamentoDia).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('pagina a tabela quando há mais de 15 materiais', async () => {
+    const manyMaterials = Array.from({ length: 18 }, (_, i) => ({
+      id: i + 1,
+      nome: `Material Paginado ${i + 1}`,
+      tipo: 'TECIDO',
+      valor_metro: 20,
+      estoque_metros: 50,
+      estoque_minimo: 10,
+      sge_produto_id: null,
+      ativo: true,
+    }));
+    vi.mocked(getMateriais).mockResolvedValueOnce(manyMaterials as never);
+
+    render(<GestaoMateriais embedded />);
+
+    expect(await screen.findByText('Material Paginado 1')).toBeInTheDocument();
+    expect(screen.queryByText('Material Paginado 16')).not.toBeInTheDocument();
+    expect(screen.getByText(/Página 1 de 2/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /próxima/i }));
+    expect(await screen.findByText('Material Paginado 16')).toBeInTheDocument();
+    expect(screen.queryByText('Material Paginado 1')).not.toBeInTheDocument();
   });
 });
 

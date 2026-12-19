@@ -236,9 +236,47 @@ export const resourcesApi = {
         base_url: string;
         materiais_vinculados: number;
         materiais_ativos: number;
+        auto_consumo_por_pedido: boolean;
     }> => {
         requireSessionToken();
         const response = await apiClient.get(`${MATERIAIS_ENDPOINT}/sge-status`);
+        return response.data;
+    },
+
+    updateSgeConfig: async (auto_consumo_por_pedido: boolean): Promise<{ auto_consumo_por_pedido: boolean }> => {
+        requireSessionToken();
+        const response = await apiClient.patch(`${MATERIAIS_ENDPOINT}/sge-config`, {
+            auto_consumo_por_pedido,
+        });
+        return response.data;
+    },
+
+    getSgeFechamentoDia: async (data: string): Promise<{
+        data: string;
+        total_pedidos_dia: number;
+        pedidos_pendentes_count: number;
+        pedidos_ja_descontados_count: number;
+        pedidos_pendentes: Array<{ id: number; numero: string; cliente: string }>;
+        itens: Array<{ produto_id: number; quantidade: string; materiais: string[] }>;
+        pode_descontar: boolean;
+    }> => {
+        requireSessionToken();
+        const response = await apiClient.get(`${MATERIAIS_ENDPOINT}/sge-fechamento-dia`, {
+            params: { data },
+        });
+        return response.data;
+    },
+
+    executarSgeFechamentoDia: async (data: string): Promise<{
+        ok: boolean;
+        referencia: string | null;
+        pedidos_processados: number;
+        itens: Array<{ produto_id: number; quantidade: string; materiais: string[] }>;
+        movimentacao_ids: number[];
+        mensagem: string;
+    }> => {
+        requireSessionToken();
+        const response = await apiClient.post(`${MATERIAIS_ENDPOINT}/sge-fechamento-dia`, { data });
         return response.data;
     },
 
@@ -250,6 +288,8 @@ export const resourcesApi = {
         saldo?: string | number;
         estoque_minimo?: string | number;
         ativo?: boolean;
+        tipo_sugerido?: string;
+        ja_importado?: boolean;
     }>> => {
         requireSessionToken();
         const response = await apiClient.get(`${MATERIAIS_ENDPOINT}/sge-produtos`, {
@@ -258,13 +298,16 @@ export const resourcesApi = {
         return response.data?.produtos ?? [];
     },
 
-    importarProdutosSge: async (): Promise<{
+    importarProdutosSge: async (itens?: Array<{ id: number; tipo?: string }>): Promise<{
         criados: number;
         atualizados: number;
         total_sge: number;
     }> => {
         requireSessionToken();
-        const response = await apiClient.post(`${MATERIAIS_ENDPOINT}/importar-sge`);
+        const response = await apiClient.post(
+            `${MATERIAIS_ENDPOINT}/importar-sge`,
+            itens ? { itens } : undefined
+        );
         clearMateriaisCache();
         return response.data;
     },
