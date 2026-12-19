@@ -1221,9 +1221,9 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
 
       {/* Modal Rápido de Vínculo SGE */}
       <Dialog open={Boolean(sgeLinkTarget)} onOpenChange={(open) => !open && setSgeLinkTarget(null)}>
-        <DialogContent className="sm:max-w-[520px]">
+        <DialogContent className="sm:max-w-[540px] w-[calc(100vw-2rem)] overflow-hidden">
           <DialogHeader>
-            <DialogTitle>Vincular ao SGE — {sgeLinkTarget?.nome}</DialogTitle>
+            <DialogTitle className="truncate pr-6">Vincular ao SGE — {sgeLinkTarget?.nome}</DialogTitle>
             <DialogDescription>
               {sgeProdutos.length > 0 && !sgeLinkManualMode
                 ? 'Selecione o produto correspondente no seu estoque SGE.'
@@ -1231,17 +1231,17 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3">
+          <div className="space-y-3 min-w-0 w-full">
             {isLoadingSgeProdutos ? (
               <p className="text-xs text-muted-foreground py-4 text-center">Carregando produtos do SGE...</p>
             ) : sgeProdutos.length > 0 && !sgeLinkManualMode ? (
-              <div className="space-y-2">
+              <div className="space-y-2 min-w-0 w-full">
                 <Input
                   placeholder="Buscar produto do SGE por nome ou ID..."
                   value={sgeLinkSearch}
                   onChange={(e) => setSgeLinkSearch(e.target.value)}
                 />
-                <div className="max-h-[240px] overflow-y-auto rounded-md border divide-y">
+                <div className="max-h-[240px] overflow-y-auto overflow-x-hidden rounded-md border divide-y">
                   {sgeProdutos
                     .filter((prod) => {
                       const term = sgeLinkSearch.trim().toLowerCase();
@@ -1258,13 +1258,13 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                           key={prod.id}
                           type="button"
                           onClick={() => setSgeLinkValue(String(prod.id))}
-                          className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 transition-colors ${
+                          className={`w-full max-w-full overflow-hidden text-left px-3 py-2 text-sm flex items-center justify-between gap-2 transition-colors ${
                             isSelected
                               ? 'bg-primary/10 border-l-2 border-l-primary font-medium'
                               : 'hover:bg-muted/60'
                           }`}
                         >
-                          <div className="min-w-0">
+                          <div className="flex-1 min-w-0">
                             <div className="truncate">
                               <span className="font-mono text-xs text-muted-foreground mr-1.5">#{prod.id}</span>
                               {prod.nome}
@@ -1343,7 +1343,7 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
 
       {/* Modal de Importação Seletiva do SGE */}
       <Dialog open={showImportModal} onOpenChange={(open) => !isImportingSge && setShowImportModal(open)}>
-        <DialogContent className="sm:max-w-[760px] max-h-[85vh] flex flex-col">
+        <DialogContent className="sm:max-w-[760px] w-[calc(100vw-2rem)] max-h-[85vh] flex flex-col overflow-hidden">
           <DialogHeader>
             <DialogTitle>Importar Produtos do SGE</DialogTitle>
             <DialogDescription>
@@ -1464,7 +1464,7 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
 
       {/* Modal de Fechamento Diário de Materiais (SGE) */}
       <Dialog open={showDailyModal} onOpenChange={(open) => !isApplyingDaily && setShowDailyModal(open)}>
-        <DialogContent className="sm:max-w-[660px] max-h-[85vh] flex flex-col">
+        <DialogContent className="sm:max-w-[660px] w-[calc(100vw-2rem)] max-h-[85vh] flex flex-col overflow-hidden">
           <DialogHeader>
             <DialogTitle>Descontar Materiais Gastos no Dia (SGE)</DialogTitle>
             <DialogDescription>
