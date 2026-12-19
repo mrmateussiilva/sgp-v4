@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search, Edit, Trash2, Package, ArrowLeft, AlertTriangle, ArrowUpDown, Link2, CheckCircle2, XCircle, Download, CalendarCheck } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Package, ArrowLeft, AlertTriangle, ArrowUpDown, Link2, CheckCircle2, XCircle, Download, CalendarCheck, RefreshCw, History } from 'lucide-react';
 import { getLocalDateString } from '@/hooks/useToday';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -112,6 +112,20 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   const [isLoadingDaily, setIsLoadingDaily] = useState(false);
   const [isApplyingDaily, setIsApplyingDaily] = useState(false);
   const [dailyError, setDailyError] = useState<string | null>(null);
+  const [isSyncingSaldos, setIsSyncingSaldos] = useState(false);
+  const [showHistoricoModal, setShowHistoricoModal] = useState(false);
+  const [historicoItems, setHistoricoItems] = useState<
+    Array<{
+      pedido_id: number;
+      pedido_numero: string;
+      cliente: string;
+      referencia: string;
+      status: string;
+      mensagem?: string | null;
+      updated_at?: string | null;
+    }>
+  >([]);
+  const [isLoadingHistorico, setIsLoadingHistorico] = useState(false);
   const sessionToken = useAuthStore((state) => state.sessionToken);
 
   const [form, setForm] = useState({
@@ -523,6 +537,42 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
     }
   };
 
+  const handleSyncSaldos = async () => {
+    if (typeof resourcesApi.sincronizarSaldosSge !== 'function') return;
+    setIsSyncingSaldos(true);
+    try {
+      const res = await resourcesApi.sincronizarSaldosSge();
+      toast({
+        title: 'Saldos sincronizados',
+        description: `${res.atualizados} material(is) atualizado(s) com o saldo atual do SGE.`,
+      });
+      await loadMateriais();
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      toast({
+        title: 'Falha ao sincronizar saldos',
+        description: typeof detail === 'string' ? detail : 'Não foi possível consultar os saldos do SGE.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSyncingSaldos(false);
+    }
+  };
+
+  const handleOpenHistorico = async () => {
+    if (typeof resourcesApi.getSgeHistorico !== 'function') return;
+    setShowHistoricoModal(true);
+    setIsLoadingHistorico(true);
+    try {
+      const items = await resourcesApi.getSgeHistorico(50);
+      setHistoricoItems(items);
+    } catch {
+      setHistoricoItems([]);
+    } finally {
+      setIsLoadingHistorico(false);
+    }
+  };
+
   const handleSaveSgeLink = async (overrideValue?: string) => {
     if (!sgeLinkTarget || !sessionToken) return;
     const raw = (overrideValue ?? sgeLinkValue).trim();
@@ -706,6 +756,25 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
             >
               <CalendarCheck className="h-4 w-4" />
               Descontar gastos do dia
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleSyncSaldos()}
+              disabled={isSyncingSaldos}
+              className="gap-2"
+            >
+              <RefreshCw className={`h-4 w-4 ${isSyncingSaldos ? 'animate-spin' : ''}`} />
+              {isSyncingSaldos ? 'Sincronizando...' : 'Sincronizar saldos'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleOpenHistorico()}
+              className="gap-2"
+            >
+              <History className="h-4 w-4" />
+              Histórico SGE
             </Button>
             <Button
               type="button"
@@ -1457,6 +1526,73 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
               {isImportingSge
                 ? 'Importando...'
                 : `Importar Selecionados (${Object.values(importSelected).filter(Boolean).length})`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Histórico de Baixas SGE */}
+      <Dialog open={showHistoricoModal} onOpenChange={setShowHistoricoModal}>
+        <DialogContent className="sm:max-w-[760px] w-[calc(100vw-2rem)] max-h-[85vh] flex flex-col overflow-hidden">
+          <DialogHeader>
+            <DialogTitle>Histórico de Baixas no SGE</DialogTitle>
+            <DialogDescription>
+              Últimos envios e fechamentos diários registrados entre o SGP e o SGE.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex-1 overflow-auto border rounded-md min-h-[200px]">
+            {isLoadingHistorico ? (
+              <div className="p-6 text-center text-sm text-muted-foreground">Carregando histórico...</div>
+            ) : historicoItems.length === 0 ? (
+              <div className="p-6 text-center text-sm text-muted-foreground">
+                Nenhum envio ao SGE registrado até o momento.
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Pedido</TableHead>
+                    <TableHead>Referência SGE</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Detalhes</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {historicoItems.map((item) => (
+                    <TableRow key={`${item.pedido_id}-${item.referencia}`}>
+                      <TableCell className="text-sm font-medium whitespace-nowrap">
+                        #{item.pedido_numero}
+                        {item.cliente ? ` — ${item.cliente}` : ''}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs whitespace-nowrap">{item.referencia}</TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            item.status === 'enviado' || item.status === 'duplicado'
+                              ? 'default'
+                              : item.status.startsWith('erro')
+                              ? 'destructive'
+                              : 'secondary'
+                          }
+                          className="text-xs"
+                        >
+                          {item.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {item.mensagem || '—'}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowHistoricoModal(false)}>
+              Fechar
             </Button>
           </DialogFooter>
         </DialogContent>

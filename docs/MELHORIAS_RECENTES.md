@@ -44,3 +44,14 @@ Resumo das telas, fluxos e correções implementadas no frontend desktop/web em 
 - **Login (`src/pages/Login.tsx`)**: proteção `noUppercase` no campo de senha ao revelar o texto e atalho **`Servidor: ... (trocar)`** no rodapé.
 - **WebSocket (`src/hooks/useOrderEvents.ts`)**: reconciliação incremental via `updated_since` ao reconectar após queda de conexão.
 
+---
+
+## 6. Tela Unificada de Materiais & Integração SGE
+- **Menu e abas (`src/pages/Dashboard.tsx`, `src/pages/MaterialAnalysis.tsx`)**: o item lateral **Análise Materiais** passou a se chamar **Materiais** (`/dashboard/materiais`), unificando **Análise de Consumo** e **Gestão e Estoque** (para administradores).
+- **Gestão e Estoque (`src/pages/admin/GestaoMateriais.tsx`)**:
+  - Card de status da integração SGE com checkbox **Descontar automaticamente ao criar/confirmar cada pedido** (quando desmarcado, opera em **Modo Fechamento Diário**).
+  - Botão **Descontar gastos do dia** com prévia consolidada por data e envio em lote único ao SGE.
+  - Botões **Importar do SGE** (modal seletivo pré-marcando apenas materiais de produção e ocultando `TINTA`/`AVIAMENTO`/`OUTROS` por padrão), **Sincronizar saldos** e **Histórico SGE**.
+  - Vínculo rápido por linha (**Vincular SGE**) com lista pesquisável de produtos do SGE, filtro por tipo e paginação (15 itens/página + cabeçalho fixo).
+- **Ficha de Pedido (`src/components/OrderViewModal.tsx`)**: banner com o status da integração SGE e botão **Reenviar ao SGE** em caso de erro de saldo ou comunicação.
+

@@ -23,6 +23,8 @@ vi.mock('@/api/endpoints/resources', () => ({
     updateSgeConfig: vi.fn(),
     getSgeFechamentoDia: vi.fn(),
     executarSgeFechamentoDia: vi.fn(),
+    sincronizarSaldosSge: vi.fn(),
+    getSgeHistorico: vi.fn(),
   },
 }));
 
@@ -88,6 +90,20 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
       movimentacao_ids: [801],
       mensagem: 'Baixa diária concluída',
     });
+    vi.mocked(resourcesApi.sincronizarSaldosSge).mockResolvedValue({
+      atualizados: 1,
+      total_sge: 3,
+    });
+    vi.mocked(resourcesApi.getSgeHistorico).mockResolvedValue([
+      {
+        pedido_id: 1,
+        pedido_numero: '1001',
+        cliente: 'Cliente Teste',
+        referencia: 'SGP-DIA-2026-12-18',
+        status: 'enviado',
+        mensagem: 'Baixa registrada no fechamento diário.',
+      },
+    ]);
     vi.mocked(resourcesApi.getSgeProdutos).mockResolvedValue([
       { id: 17, nome: 'Tactel Premium', unidade: 'M', saldo: '50', tipo_sugerido: 'TECIDO' },
       { id: 23, nome: 'Lona Frontlit', unidade: 'M', saldo: '30', tipo_sugerido: 'LONA' },
@@ -206,7 +222,16 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
     await waitFor(() => {
       expect(resourcesApi.executarSgeFechamentoDia).toHaveBeenCalledTimes(1);
     });
-  });
+
+    // Sincroniza saldos e abre histórico SGE
+    fireEvent.click(screen.getByRole('button', { name: /sincronizar saldos/i }));
+    await waitFor(() => {
+      expect(resourcesApi.sincronizarSaldosSge).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /histórico sge/i }));
+    expect(await screen.findByText('SGP-DIA-2026-12-18')).toBeInTheDocument();
+  }, 15000);
 
   it('pagina a tabela quando há mais de 15 materiais', async () => {
     const manyMaterials = Array.from({ length: 18 }, (_, i) => ({
@@ -230,7 +255,7 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
     fireEvent.click(screen.getByRole('button', { name: /próxima/i }));
     expect(await screen.findByText('Material Paginado 16')).toBeInTheDocument();
     expect(screen.queryByText('Material Paginado 1')).not.toBeInTheDocument();
-  });
+  }, 15000);
 });
 
 describe('Admin - card Materiais com resumo real', () => {

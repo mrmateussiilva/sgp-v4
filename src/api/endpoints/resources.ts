@@ -280,6 +280,33 @@ export const resourcesApi = {
         return response.data;
     },
 
+    sincronizarSaldosSge: async (): Promise<{
+        atualizados: number;
+        total_sge: number;
+    }> => {
+        requireSessionToken();
+        const response = await apiClient.post(`${MATERIAIS_ENDPOINT}/sincronizar-saldos-sge`);
+        clearMateriaisCache();
+        return response.data;
+    },
+
+    getSgeHistorico: async (limit = 50): Promise<Array<{
+        pedido_id: number;
+        pedido_numero: string;
+        cliente: string;
+        referencia: string;
+        status: string;
+        mensagem?: string | null;
+        codigo_erro?: string | null;
+        updated_at?: string | null;
+    }>> => {
+        requireSessionToken();
+        const response = await apiClient.get(`${MATERIAIS_ENDPOINT}/sge-historico`, {
+            params: { limit },
+        });
+        return response.data?.historico ?? [];
+    },
+
     getSgeProdutos: async (q?: string): Promise<Array<{
         id: number;
         nome: string;
