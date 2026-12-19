@@ -1552,30 +1552,40 @@ export const OrderViewModal: React.FC<OrderViewModalProps> = ({
               <div
                 data-testid="sge-consumo-banner"
                 className={`rounded-lg border px-4 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-                  sgeStatus.status === 'enviado' || sgeStatus.status === 'duplicado'
-                    ? 'border-emerald-300 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200'
-                    : sgeStatus.status === 'sem_mapeamento'
-                      ? 'border-border bg-muted/40 text-muted-foreground'
-                      : 'border-amber-300 bg-amber-50/80 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200'
+                  sgeStatus.alerta_estorno
+                    ? 'border-amber-400 bg-amber-50 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200'
+                    : sgeStatus.status === 'enviado' || sgeStatus.status === 'duplicado'
+                      ? 'border-emerald-300 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200'
+                      : sgeStatus.status === 'sem_mapeamento'
+                        ? 'border-border bg-muted/40 text-muted-foreground'
+                        : 'border-amber-300 bg-amber-50/80 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200'
                 }`}
               >
                 <div className="flex items-start gap-2">
-                  {sgeStatus.status === 'enviado' || sgeStatus.status === 'duplicado' ? (
+                  {!sgeStatus.alerta_estorno && (sgeStatus.status === 'enviado' || sgeStatus.status === 'duplicado') ? (
                     <PackageCheck className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600" />
                   ) : (
                     <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
                   )}
                   <div>
                     <div className="font-semibold">
-                      {sgeStatus.status === 'enviado' || sgeStatus.status === 'duplicado'
-                        ? `Estoque baixado no SGE (${sgeStatus.referencia || `#${order.id}`})`
-                        : sgeStatus.status === 'erro_saldo'
-                          ? 'SGE: Saldo insuficiente para baixa automática'
-                          : sgeStatus.status === 'sem_mapeamento'
-                            ? 'SGE: Materiais sem ID do SGE configurado'
-                            : 'SGE: Pendência na baixa automática'}
+                      {sgeStatus.alerta_estorno
+                        ? `Estorno pendente no SGE (${sgeStatus.referencia || `#${order.id}`})`
+                        : sgeStatus.status === 'enviado' || sgeStatus.status === 'duplicado'
+                          ? `Estoque baixado no SGE (${sgeStatus.referencia || `#${order.id}`})`
+                          : sgeStatus.status === 'erro_saldo'
+                            ? 'SGE: Saldo insuficiente para baixa automática'
+                            : sgeStatus.status === 'sem_mapeamento'
+                              ? 'SGE: Materiais sem ID do SGE configurado'
+                              : 'SGE: Pendência na baixa automática'}
                     </div>
-                    {sgeStatus.mensagem && <p className="opacity-90 mt-0.5">{sgeStatus.mensagem}</p>}
+                    {sgeStatus.alerta_estorno ? (
+                      <p className="opacity-90 mt-0.5">
+                        Este pedido foi cancelado no SGP após a baixa no SGE. Faça a entrada manual de estorno no SGE.
+                      </p>
+                    ) : (
+                      sgeStatus.mensagem && <p className="opacity-90 mt-0.5">{sgeStatus.mensagem}</p>
+                    )}
                   </div>
                 </div>
                 {sgeStatus.status !== 'enviado' && sgeStatus.status !== 'duplicado' && (

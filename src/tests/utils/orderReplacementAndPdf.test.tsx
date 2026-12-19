@@ -201,5 +201,26 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
       expect(screen.getByTestId('sge-consumo-banner')).toHaveTextContent(/estoque baixado no sge/i);
     });
   });
+
+  it('exibe alerta de estorno pendente quando pedido baixado no SGE foi cancelado', async () => {
+    vi.mocked(api.getReposicoesPorPedido).mockResolvedValueOnce({
+      pedido_id: 107,
+      como_origem: [],
+      como_reposicao: null,
+    });
+    vi.mocked(api.getSgeConsumoStatus).mockResolvedValueOnce({
+      pedido_id: 107,
+      referencia: 'PEDIDO-000107',
+      status: 'enviado',
+      pedido_cancelado: true,
+      alerta_estorno: true,
+    });
+
+    render(<OrderViewModal isOpen={true} onClose={vi.fn()} order={makeOrder({ id: 107 })} />);
+
+    const banner = await screen.findByTestId('sge-consumo-banner');
+    expect(banner).toHaveTextContent(/estorno pendente no sge/i);
+    expect(banner).toHaveTextContent(/entrada manual de estorno no sge/i);
+  });
 });
 

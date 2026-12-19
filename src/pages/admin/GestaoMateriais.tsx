@@ -123,9 +123,12 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
       status: string;
       mensagem?: string | null;
       updated_at?: string | null;
+      pedido_cancelado?: boolean;
+      alerta_estorno?: boolean;
     }>
   >([]);
   const [isLoadingHistorico, setIsLoadingHistorico] = useState(false);
+  const [isResendingPendentes, setIsResendingPendentes] = useState(false);
   const sessionToken = useAuthStore((state) => state.sessionToken);
 
   const [form, setForm] = useState({
@@ -570,6 +573,31 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
       setHistoricoItems([]);
     } finally {
       setIsLoadingHistorico(false);
+    }
+  };
+
+  const handleResendPendentes = async () => {
+    if (typeof resourcesApi.reenviarPendentesSge !== 'function') return;
+    setIsResendingPendentes(true);
+    try {
+      const res = await resourcesApi.reenviarPendentesSge();
+      toast({
+        title: 'Reenvio de pendências concluído',
+        description:
+          res.total_pendentes === 0
+            ? 'Nenhum envio pendente com erro encontrado.'
+            : `${res.reenviados_ok} reenviado(s) com sucesso, ${res.ainda_com_erro} ainda com erro.`,
+      });
+      const items = await resourcesApi.getSgeHistorico(50);
+      setHistoricoItems(items);
+    } catch {
+      toast({
+        title: 'Falha ao reenviar pendentes',
+        description: 'Não foi possível reenviar os pedidos pendentes ao SGE.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsResendingPendentes(false);
     }
   };
 
@@ -1567,18 +1595,25 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                       </TableCell>
                       <TableCell className="font-mono text-xs whitespace-nowrap">{item.referencia}</TableCell>
                       <TableCell>
-                        <Badge
-                          variant={
-                            item.status === 'enviado' || item.status === 'duplicado'
-                              ? 'default'
-                              : item.status.startsWith('erro')
-                              ? 'destructive'
-                              : 'secondary'
-                          }
-                          className="text-xs"
-                        >
-                          {item.status}
-                        </Badge>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Badge
+                            variant={
+                              item.status === 'enviado' || item.status === 'duplicado'
+                                ? 'default'
+                                : item.status.startsWith('erro')
+                                ? 'destructive'
+                                : 'secondary'
+                            }
+                            className="text-xs"
+                          >
+                            {item.status}
+                          </Badge>
+                          {item.alerta_estorno && (
+                            <Badge className="bg-amber-500 hover:bg-amber-500 text-white text-[10px]">
+                              Estorno pendente
+                            </Badge>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
                         {item.mensagem || '—'}
@@ -1590,7 +1625,17 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
             )}
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => void handleResendPendentes()}
+              disabled={isResendingPendentes || isLoadingHistorico}
+              className="sm:mr-auto gap-2"
+            >
+              <RefreshCw className={`h-4 w-4 ${isResendingPendentes ? 'animate-spin' : ''}`} />
+              {isResendingPendentes ? 'Reenviando...' : 'Reenviar pendentes'}
+            </Button>
             <Button variant="outline" onClick={() => setShowHistoricoModal(false)}>
               Fechar
             </Button>

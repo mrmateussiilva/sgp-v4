@@ -25,6 +25,7 @@ vi.mock('@/api/endpoints/resources', () => ({
     executarSgeFechamentoDia: vi.fn(),
     sincronizarSaldosSge: vi.fn(),
     getSgeHistorico: vi.fn(),
+    reenviarPendentesSge: vi.fn(),
   },
 }));
 
@@ -102,8 +103,14 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
         referencia: 'SGP-DIA-2026-12-18',
         status: 'enviado',
         mensagem: 'Baixa registrada no fechamento diário.',
+        alerta_estorno: true,
       },
     ]);
+    vi.mocked(resourcesApi.reenviarPendentesSge).mockResolvedValue({
+      total_pendentes: 1,
+      reenviados_ok: 1,
+      ainda_com_erro: 0,
+    });
     vi.mocked(resourcesApi.getSgeProdutos).mockResolvedValue([
       { id: 17, nome: 'Tactel Premium', unidade: 'M', saldo: '50', tipo_sugerido: 'TECIDO' },
       { id: 23, nome: 'Lona Frontlit', unidade: 'M', saldo: '30', tipo_sugerido: 'LONA' },
@@ -231,6 +238,12 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /histórico sge/i }));
     expect(await screen.findByText('SGP-DIA-2026-12-18')).toBeInTheDocument();
+    expect(screen.getByText('Estorno pendente')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /reenviar pendentes/i }));
+    await waitFor(() => {
+      expect(resourcesApi.reenviarPendentesSge).toHaveBeenCalledTimes(1);
+    });
   }, 15000);
 
   it('pagina a tabela quando há mais de 15 materiais', async () => {

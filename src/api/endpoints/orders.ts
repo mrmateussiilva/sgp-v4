@@ -363,6 +363,8 @@ export interface SgeConsumoStatus {
     http_status?: number | null;
     codigo_erro?: string | null;
     mensagem?: string | null;
+    pedido_cancelado?: boolean;
+    alerta_estorno?: boolean;
     itens?: Array<{ produto_id: number; quantidade: string }>;
     movimentacao_ids?: number[];
     tentativas?: number;

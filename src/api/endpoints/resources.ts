@@ -299,12 +299,24 @@ export const resourcesApi = {
         mensagem?: string | null;
         codigo_erro?: string | null;
         updated_at?: string | null;
+        pedido_cancelado?: boolean;
+        alerta_estorno?: boolean;
     }>> => {
         requireSessionToken();
         const response = await apiClient.get(`${MATERIAIS_ENDPOINT}/sge-historico`, {
             params: { limit },
         });
         return response.data?.historico ?? [];
+    },
+
+    reenviarPendentesSge: async (): Promise<{
+        total_pendentes: number;
+        reenviados_ok: number;
+        ainda_com_erro: number;
+    }> => {
+        requireSessionToken();
+        const response = await apiClient.post(`${MATERIAIS_ENDPOINT}/sge-reenviar-pendentes`);
+        return response.data;
     },
 
     getSgeProdutos: async (q?: string): Promise<Array<{
