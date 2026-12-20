@@ -295,7 +295,32 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Editar Tactel Bobina' }));
     // Simulação padrão: 2,00 x 1,50 x 1 un em rolo 1,50m -> 2,00 m + 10% = 2,20 m lin.
     expect(await screen.findByTestId('simulacao-baixa-resultado')).toHaveTextContent('Abate: 2,20 m lin.');
+
+    // Altera dimensões da simulação e margem de perda ao vivo
+    fireEvent.change(screen.getByLabelText('Largura simulação'), { target: { value: '3,00' } });
+    fireEvent.change(screen.getByLabelText('Quantidade simulação'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Margem de perda (%)'), { target: { value: '0' } });
+    expect(screen.getByTestId('simulacao-baixa-resultado')).toHaveTextContent('Abate: 6,00 m lin.');
   });
+
+  it('filtra por busca de texto e limpa seleção no modal de importação do SGE', async () => {
+    render(<GestaoMateriais embedded />);
+    await screen.findByText('Tactel Premium');
+
+    fireEvent.change(screen.getByPlaceholderText(/buscar material/i), { target: { value: 'Lona' } });
+    expect(screen.getByText('Lona Frontlit')).toBeInTheDocument();
+    expect(screen.queryByText('Tactel Premium')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText(/buscar material/i), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /importar do sge/i }));
+    await screen.findByRole('button', { name: /importar selecionados \(2\)/i });
+
+    fireEvent.click(screen.getByRole('button', { name: /^limpar$/i }));
+    expect(screen.getByRole('button', { name: /importar selecionados \(0\)/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /selecionar todos/i }));
+    expect(screen.getByRole('button', { name: /importar selecionados \(3\)/i })).toBeInTheDocument();
+  }, 15000);
 });
 
 describe('Admin - card Materiais com resumo real', () => {

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Search, Edit, Trash2, Package, ArrowLeft, AlertTriangle, ArrowUpDown, Link2, CheckCircle2, XCircle, Download, CalendarCheck, RefreshCw, History } from 'lucide-react';
 import { getLocalDateString } from '@/hooks/useToday';
@@ -679,43 +679,55 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
     }
   };
 
-  const stockCounts = materiais.reduce(
-    (acc, m) => {
-      if (!m.ativo) return acc;
-      acc.active += 1;
-      if (m.sge_produto_id) acc.sgeLinked += 1;
-      else acc.sgeUnlinked += 1;
-      const saldo = Number(m.estoque_metros ?? 0);
-      const minimo = Number(m.estoque_minimo ?? 0);
-      if (saldo <= 1e-9) acc.zero += 1;
-      else if (minimo > 0 && saldo <= minimo + 1e-9) acc.low += 1;
-      return acc;
-    },
-    { zero: 0, low: 0, active: 0, sgeLinked: 0, sgeUnlinked: 0 }
+  const stockCounts = useMemo(
+    () =>
+      materiais.reduce(
+        (acc, m) => {
+          if (!m.ativo) return acc;
+          acc.active += 1;
+          if (m.sge_produto_id) acc.sgeLinked += 1;
+          else acc.sgeUnlinked += 1;
+          const saldo = Number(m.estoque_metros ?? 0);
+          const minimo = Number(m.estoque_minimo ?? 0);
+          if (saldo <= 1e-9) acc.zero += 1;
+          else if (minimo > 0 && saldo <= minimo + 1e-9) acc.low += 1;
+          return acc;
+        },
+        { zero: 0, low: 0, active: 0, sgeLinked: 0, sgeUnlinked: 0 }
+      ),
+    [materiais]
   );
 
-  const filteredMateriais = materiais.filter((material) => {
-    if (tipoFilter !== 'all' && material.tipo.toUpperCase() !== tipoFilter) return false;
+  const filteredMateriais = useMemo(() => {
+    const normalizedSearch = searchTerm.trim().toLowerCase();
+    return materiais.filter((material) => {
+      if (tipoFilter !== 'all' && material.tipo.toUpperCase() !== tipoFilter) return false;
 
-    const matchesSearch =
-      material.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      material.tipo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (material.sge_produto_id ? `sge #${material.sge_produto_id}`.includes(searchTerm.toLowerCase()) : false);
-    if (!matchesSearch) return false;
+      if (normalizedSearch) {
+        const matchesSearch =
+          material.nome.toLowerCase().includes(normalizedSearch) ||
+          material.tipo.toLowerCase().includes(normalizedSearch) ||
+          (material.sge_produto_id ? `sge #${material.sge_produto_id}`.includes(normalizedSearch) : false);
+        if (!matchesSearch) return false;
+      }
 
-    const saldo = Number(material.estoque_metros ?? 0);
-    const minimo = Number(material.estoque_minimo ?? 0);
-    if (stockFilter === 'zero') return material.ativo && saldo <= 1e-9;
-    if (stockFilter === 'low') return material.ativo && (saldo <= 1e-9 || (minimo > 0 && saldo <= minimo + 1e-9));
-    if (stockFilter === 'sge_linked') return material.ativo && Boolean(material.sge_produto_id);
-    if (stockFilter === 'sge_unlinked') return material.ativo && !material.sge_produto_id;
-    return true;
-  });
+      const saldo = Number(material.estoque_metros ?? 0);
+      const minimo = Number(material.estoque_minimo ?? 0);
+      if (stockFilter === 'zero') return material.ativo && saldo <= 1e-9;
+      if (stockFilter === 'low') return material.ativo && (saldo <= 1e-9 || (minimo > 0 && saldo <= minimo + 1e-9));
+      if (stockFilter === 'sge_linked') return material.ativo && Boolean(material.sge_produto_id);
+      if (stockFilter === 'sge_unlinked') return material.ativo && !material.sge_produto_id;
+      return true;
+    });
+  }, [materiais, searchTerm, stockFilter, tipoFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredMateriais.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
   const startIndex = (safePage - 1) * pageSize;
-  const paginatedMateriais = filteredMateriais.slice(startIndex, startIndex + pageSize);
+  const paginatedMateriais = useMemo(
+    () => filteredMateriais.slice(startIndex, startIndex + pageSize),
+    [filteredMateriais, startIndex, pageSize]
+  );
 
   const sgeActiveAndReady = Boolean(sgeStatus?.enabled && sgeStatus?.token_configured);
 
@@ -750,11 +762,11 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
 
       {/* Card de Status da Integração com o SGE */}
       <Card className="border-primary/20 bg-card/80">
-        <CardContent className="py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
+        <CardContent className="py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <Link2 className="h-4 w-4 text-primary" />
-              <span className="font-semibold text-sm">Integração automática com SGE</span>
+              <span className="font-semibold text-sm">Integração SGE</span>
               {sgeStatus ? (
                 sgeActiveAndReady ? (
                   <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white gap-1 text-xs">
@@ -777,17 +789,13 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                 {stockCounts.sgeLinked} de {stockCounts.active} ativos vinculados
               </Badge>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Para plugar um material ao seu estoque externo ({sgeStatus?.base_url || 'https://sge.finderbit.com.br'}), clique em{' '}
-              <strong>Vincular SGE</strong> na tabela e informe o ID da URL <code>/app/produtos/&lt;id&gt;</code>.
-              {sgeStatus && !sgeActiveAndReady && (
-                <span>
-                  {' '}Para ativar a baixa automática em produção, defina <code>SGE_AUTO_CONSUMO_ENABLED=true</code> e{' '}
-                  <code>SGE_CONSUMO_TOKEN</code> no <code>.env</code> da API.
-                </span>
-              )}
-            </p>
-            <div className="flex flex-wrap items-center gap-2 pt-1">
+            {sgeStatus && !sgeActiveAndReady && (
+              <p className="text-xs text-muted-foreground">
+                Para ativar a baixa automática em produção, defina <code>SGE_AUTO_CONSUMO_ENABLED=true</code> e{' '}
+                <code>SGE_CONSUMO_TOKEN</code> no <code>.env</code> da API.
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
               <Checkbox
                 id="sge-auto-por-pedido"
                 checked={Boolean(sgeStatus?.auto_consumo_por_pedido)}
@@ -799,7 +807,7 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
               </label>
               {sgeStatus && !sgeStatus.auto_consumo_por_pedido && (
                 <Badge variant="outline" className="text-[11px] text-amber-700 border-amber-300 bg-amber-50">
-                  Modo Fechamento Diário (desconto manual no fim do dia)
+                  Modo Fechamento Diário
                 </Badge>
               )}
             </div>
@@ -807,44 +815,48 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Button
               type="button"
+              size="sm"
               variant="secondary"
               onClick={handleOpenDailyModal}
-              className="gap-2"
+              className="gap-1.5"
             >
               <CalendarCheck className="h-4 w-4" />
               Descontar gastos do dia
             </Button>
             <Button
               type="button"
+              size="sm"
               variant="outline"
               onClick={() => void handleSyncSaldos()}
               disabled={isSyncingSaldos}
-              className="gap-2"
+              className="gap-1.5"
             >
-              <RefreshCw className={`h-4 w-4 ${isSyncingSaldos ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 ${isSyncingSaldos ? 'animate-spin' : ''}`} />
               {isSyncingSaldos ? 'Sincronizando...' : 'Sincronizar saldos'}
             </Button>
             <Button
               type="button"
+              size="sm"
               variant="outline"
               onClick={() => void handleOpenHistorico()}
-              className="gap-2"
+              className="gap-1.5"
             >
-              <History className="h-4 w-4" />
+              <History className="h-3.5 w-3.5" />
               Histórico SGE
             </Button>
             <Button
               type="button"
+              size="sm"
               variant="outline"
               onClick={() => void handleImportSge()}
               disabled={isImportingSge}
-              className="gap-2"
+              className="gap-1.5"
             >
-              <Download className="h-4 w-4" />
+              <Download className="h-3.5 w-3.5" />
               {isImportingSge ? 'Importando...' : 'Importar do SGE'}
             </Button>
             {embedded && (
-              <Button onClick={() => handleOpenModal()} className="gap-2">
+              <Button size="sm" onClick={() => handleOpenModal()} className="gap-1.5">
                 <Plus className="h-4 w-4" />
                 Novo Material
               </Button>
