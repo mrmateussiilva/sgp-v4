@@ -269,6 +269,33 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
     expect(await screen.findByText('Material Paginado 16')).toBeInTheDocument();
     expect(screen.queryByText('Material Paginado 1')).not.toBeInTheDocument();
   }, 15000);
+
+  it('exibe regra de baixa na tabela e simula abatimento no modal', async () => {
+    vi.mocked(getMateriais).mockResolvedValueOnce([
+      {
+        id: 10,
+        nome: 'Tactel Bobina',
+        tipo: 'TECIDO',
+        valor_metro: 25,
+        estoque_metros: 80,
+        estoque_minimo: 10,
+        sge_produto_id: 17,
+        modo_baixa: 'linear',
+        largura_bobina: 1.5,
+        perda_percent: 10,
+        ativo: true,
+      },
+    ] as never);
+
+    render(<GestaoMateriais embedded />);
+
+    expect(await screen.findByText('Linear (1,50m)')).toBeInTheDocument();
+    expect(screen.getByText('+10%')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar Tactel Bobina' }));
+    // Simulação padrão: 2,00 x 1,50 x 1 un em rolo 1,50m -> 2,00 m + 10% = 2,20 m lin.
+    expect(await screen.findByTestId('simulacao-baixa-resultado')).toHaveTextContent('Abate: 2,20 m lin.');
+  });
 });
 
 describe('Admin - card Materiais com resumo real', () => {

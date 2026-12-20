@@ -25,6 +25,9 @@ interface Material {
   estoque_metros: number | string;
   estoque_minimo?: number | string;
   sge_produto_id?: number | null;
+  modo_baixa?: 'm2' | 'linear' | 'unidade' | string;
+  largura_bobina?: number | string;
+  perda_percent?: number | string;
   ativo: boolean;
   observacao?: string;
 }
@@ -139,9 +142,15 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
     estoque_metros: '0.00',
     estoque_minimo: '0.00',
     sge_produto_id: '',
+    modo_baixa: 'm2' as 'm2' | 'linear' | 'unidade',
+    largura_bobina: '1,50',
+    perda_percent: '0',
     ativo: true,
     observacao: '',
   });
+  const [simLargura, setSimLargura] = useState('2,00');
+  const [simAltura, setSimAltura] = useState('1,50');
+  const [simQtd, setSimQtd] = useState('1');
 
   useEffect(() => {
     loadMateriais();
@@ -184,6 +193,9 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   const handleOpenModal = (material?: Material) => {
     if (material) {
       setIsEditing(true);
+      const modo = (material.modo_baixa === 'linear' || material.modo_baixa === 'unidade'
+        ? material.modo_baixa
+        : 'm2') as 'm2' | 'linear' | 'unidade';
       setForm({
         id: material.id,
         nome: material.nome,
@@ -192,6 +204,9 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
         estoque_metros: material.estoque_metros.toString().replace('.', ','),
         estoque_minimo: Number(material.estoque_minimo ?? 0).toString().replace('.', ','),
         sge_produto_id: material.sge_produto_id ? String(material.sge_produto_id) : '',
+        modo_baixa: modo,
+        largura_bobina: Number(material.largura_bobina ?? 1.5).toFixed(2).replace('.', ','),
+        perda_percent: Number(material.perda_percent ?? 0).toString().replace('.', ','),
         ativo: material.ativo,
         observacao: material.observacao || '',
       });
@@ -205,6 +220,9 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
         estoque_metros: '0,00',
         estoque_minimo: '0,00',
         sge_produto_id: '',
+        modo_baixa: 'm2',
+        largura_bobina: '1,50',
+        perda_percent: '0',
         ativo: true,
         observacao: '',
       });
@@ -222,6 +240,9 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
       estoque_metros: '0,00',
       estoque_minimo: '0,00',
       sge_produto_id: '',
+      modo_baixa: 'm2',
+      largura_bobina: '1,50',
+      perda_percent: '0',
       ativo: true,
       observacao: '',
     });
@@ -246,6 +267,8 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
       const valor_metro = parseDecimalInput(form.valor_metro);
       const estoque_metros = parseDecimalInput(form.estoque_metros);
       const estoque_minimo = Math.max(0, parseDecimalInput(form.estoque_minimo));
+      const largura_bobina = Math.max(0.1, parseDecimalInput(form.largura_bobina) || 1.5);
+      const perda_percent = Math.max(0, parseDecimalInput(form.perda_percent));
       const parsedSge = Number.parseInt(form.sge_produto_id.trim(), 10);
       const sge_produto_id = Number.isFinite(parsedSge) && parsedSge > 0 ? parsedSge : null;
 
@@ -263,6 +286,9 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
           estoque_metros,
           estoque_minimo,
           sge_produto_id,
+          modo_baixa: form.modo_baixa,
+          largura_bobina,
+          perda_percent,
           ativo: form.ativo,
           observacao: form.observacao || null,
         });
@@ -283,6 +309,9 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
           estoque_metros,
           estoque_minimo,
           sge_produto_id,
+          modo_baixa: form.modo_baixa,
+          largura_bobina,
+          perda_percent,
           ativo: form.ativo,
           observacao: form.observacao || null,
         });
@@ -948,6 +977,7 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                     <TableRow>
                       <TableHead>Nome</TableHead>
                       <TableHead>Tipo</TableHead>
+                      <TableHead>Regra de Baixa</TableHead>
                       <TableHead>Vínculo SGE</TableHead>
                       <TableHead className="text-right">Valor/m²</TableHead>
                       <TableHead className="text-right">Estoque (m)</TableHead>
@@ -959,7 +989,7 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                   <TableBody>
                     {paginatedMateriais.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
+                        <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
                           Nenhum material encontrado
                         </TableCell>
                       </TableRow>
@@ -989,6 +1019,22 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline">{material.tipo}</Badge>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap items-center gap-1 text-xs">
+                          <Badge variant="secondary" className="text-[11px] font-normal">
+                            {material.modo_baixa === 'linear'
+                              ? `Linear (${Number(material.largura_bobina ?? 1.5).toFixed(2).replace('.', ',')}m)`
+                              : material.modo_baixa === 'unidade'
+                                ? 'Unidade'
+                                : 'Área (m²)'}
+                          </Badge>
+                          {Number(material.perda_percent ?? 0) > 0 && (
+                            <span className="text-[11px] text-muted-foreground">
+                              +{Number(material.perda_percent).toString().replace('.', ',')}%
+                            </span>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell>
                         {material.sge_produto_id ? (
@@ -1206,6 +1252,103 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                 onChange={(e) => handleChange('sge_produto_id', e.target.value)}
                 placeholder="Ex: 17 (da URL /app/produtos/17 no SGE)"
               />
+            </div>
+
+            {/* Regra de Abatimento do Estoque */}
+            <div className="rounded-lg border p-3 space-y-3 bg-muted/20">
+              <div className="text-xs font-semibold">Regra de Abatimento do Estoque</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="modo_baixa" className="text-xs">Modo de cálculo</Label>
+                  <Select value={form.modo_baixa} onValueChange={(v) => handleChange('modo_baixa', v)}>
+                    <SelectTrigger id="modo_baixa" aria-label="Modo de cálculo de baixa">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="m2">Área (m²)</SelectItem>
+                      <SelectItem value="linear">Metro linear (bobina)</SelectItem>
+                      <SelectItem value="unidade">Por unidade (peça)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {form.modo_baixa === 'linear' && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="largura_bobina" className="text-xs">Largura da bobina (m)</Label>
+                    <Input
+                      id="largura_bobina"
+                      value={form.largura_bobina}
+                      onChange={(e) => handleChange('largura_bobina', e.target.value)}
+                      placeholder="1,50"
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="perda_percent" className="text-xs">Margem de perda (%)</Label>
+                  <Input
+                    id="perda_percent"
+                    value={form.perda_percent}
+                    onChange={(e) => handleChange('perda_percent', e.target.value)}
+                    placeholder="0"
+                  />
+                </div>
+              </div>
+
+              {/* Simulador rápido de baixa */}
+              {(() => {
+                const l = Math.max(0, parseDecimalInput(simLargura));
+                const a = Math.max(0, parseDecimalInput(simAltura));
+                const q = Math.max(1, parseDecimalInput(simQtd) || 1);
+                const rolo = Math.max(0.1, parseDecimalInput(form.largura_bobina) || 1.5);
+                const perda = Math.max(0, parseDecimalInput(form.perda_percent));
+                let base = l * a * q;
+                if (form.modo_baixa === 'unidade') {
+                  base = q;
+                } else if (form.modo_baixa === 'linear') {
+                  if (l > 0 && a > 0) {
+                    if (l <= rolo && a <= rolo) base = Math.min(l, a) * q;
+                    else if (l <= rolo) base = a * q;
+                    else if (a <= rolo) base = l * q;
+                    else base = Math.ceil(Math.min(l, a) / rolo) * Math.max(l, a) * q;
+                  } else {
+                    base = 0;
+                  }
+                }
+                const total = base * (1 + perda / 100);
+                const unitLabel = form.modo_baixa === 'unidade' ? 'un' : form.modo_baixa === 'linear' ? 'm lin.' : 'm²';
+                return (
+                  <div className="pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-muted-foreground">Simular:</span>
+                      <Input
+                        aria-label="Largura simulação"
+                        className="w-16 h-7 text-xs px-2"
+                        value={simLargura}
+                        onChange={(e) => setSimLargura(e.target.value)}
+                      />
+                      <span>×</span>
+                      <Input
+                        aria-label="Altura simulação"
+                        className="w-16 h-7 text-xs px-2"
+                        value={simAltura}
+                        onChange={(e) => setSimAltura(e.target.value)}
+                      />
+                      <span>m ×</span>
+                      <Input
+                        aria-label="Quantidade simulação"
+                        className="w-14 h-7 text-xs px-2"
+                        value={simQtd}
+                        onChange={(e) => setSimQtd(e.target.value)}
+                      />
+                      <span>un</span>
+                    </div>
+                    <div className="font-semibold text-primary" data-testid="simulacao-baixa-resultado">
+                      Abate: {total.toFixed(2).replace('.', ',')} {unitLabel}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="space-y-2">

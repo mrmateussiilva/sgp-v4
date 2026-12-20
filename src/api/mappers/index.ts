@@ -280,6 +280,9 @@ export const mapMaterialFromApi = (material: MaterialApi): MaterialEntity => ({
     estoque_metros: Number(material.estoque_metros ?? 0),
     estoque_minimo: Number(material.estoque_minimo ?? 0),
     sge_produto_id: material.sge_produto_id ?? null,
+    modo_baixa: (material.modo_baixa as 'm2' | 'linear' | 'unidade') || 'm2',
+    largura_bobina: Number(material.largura_bobina ?? 1.5),
+    perda_percent: Number(material.perda_percent ?? 0),
     ativo: Boolean(material.ativo),
     observacao: material.observacao ?? undefined,
 });
@@ -291,6 +294,9 @@ export const buildMaterialCreatePayload = (payload: MaterialPayload): MaterialPa
     estoque_metros: Number(payload.estoque_metros ?? 0),
     estoque_minimo: Number(payload.estoque_minimo ?? 0),
     sge_produto_id: payload.sge_produto_id ? Number(payload.sge_produto_id) : null,
+    modo_baixa: payload.modo_baixa || 'm2',
+    largura_bobina: Number(payload.largura_bobina ?? 1.5),
+    perda_percent: Number(payload.perda_percent ?? 0),
     ativo: payload.ativo ?? true,
     observacao: normalizeNullableString(payload.observacao),
 });
@@ -314,6 +320,15 @@ export const buildMaterialUpdatePayload = (payload: Partial<MaterialPayload>): R
     }
     if (payload.sge_produto_id !== undefined) {
         update.sge_produto_id = payload.sge_produto_id ? Number(payload.sge_produto_id) : null;
+    }
+    if (payload.modo_baixa !== undefined) {
+        update.modo_baixa = payload.modo_baixa || 'm2';
+    }
+    if (payload.largura_bobina !== undefined) {
+        update.largura_bobina = Number(payload.largura_bobina ?? 1.5);
+    }
+    if (payload.perda_percent !== undefined) {
+        update.perda_percent = Number(payload.perda_percent ?? 0);
     }
     if (payload.ativo !== undefined) {
         update.ativo = Boolean(payload.ativo);
