@@ -116,8 +116,14 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
       });
       setNfStatus(updated);
       setCamposFaltantes([]);
+      const toastTitle =
+        updated.status === 'faturada'
+          ? 'NF-e emitida no Omie'
+          : updated.status === 'pendente_envio' || updated.status === 'erro_rede'
+            ? 'Salvo localmente (sem conexão com o Omie)'
+            : 'Pedido enviado ao Omie';
       toast({
-        title: updated.status === 'faturada' ? 'NF-e emitida no Omie' : 'Pedido enviado ao Omie',
+        title: toastTitle,
         description: updated.mensagem || 'Nota Fiscal processada com sucesso.',
       });
     } catch (err: unknown) {
@@ -201,7 +207,9 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
                   <span className="font-semibold">
                     {isFaturada
                       ? `NF-e Emitida${nfStatus.numero_nf ? ` Nº ${nfStatus.numero_nf}` : ''}`
-                      : `Status: ${nfStatus.status}`}
+                      : nfStatus.status === 'pendente_envio' || nfStatus.status === 'erro_rede'
+                        ? 'Aguardando conexão com o Omie (salvo localmente)'
+                        : `Status: ${nfStatus.status}`}
                   </span>
                   {nfStatus.mensagem && <p className="mt-0.5">{nfStatus.mensagem}</p>}
                   {nfStatus.chave_nfe && (
@@ -474,7 +482,9 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
                 ? 'Enviando ao Omie...'
                 : nfStatus?.status === 'pedido_criado'
                   ? 'Confirmar e Faturar NF-e no Omie'
-                  : 'Confirmar e Emitir NF-e no Omie'}
+                  : nfStatus?.status === 'pendente_envio' || nfStatus?.status === 'erro_rede'
+                    ? 'Reenviar para o Omie'
+                    : 'Confirmar e Emitir NF-e no Omie'}
             </Button>
           )}
         </DialogFooter>
