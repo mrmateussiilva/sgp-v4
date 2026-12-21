@@ -51,7 +51,9 @@ Resumo das telas, fluxos e correções implementadas no frontend desktop/web em 
 - **Gestão e Estoque (`src/pages/admin/GestaoMateriais.tsx`)**:
   - Card de status da integração SGE com checkbox **Descontar automaticamente ao criar/confirmar cada pedido** (quando desmarcado, opera em **Modo Fechamento Diário**).
   - Botão **Descontar gastos do dia** com prévia consolidada por data e envio em lote único ao SGE.
-  - Botões **Importar do SGE** (modal seletivo pré-marcando apenas materiais de produção e ocultando `TINTA`/`AVIAMENTO`/`OUTROS` por padrão), **Sincronizar saldos** e **Histórico SGE**.
-  - Vínculo rápido por linha (**Vincular SGE**) com lista pesquisável de produtos do SGE, filtro por tipo e paginação (15 itens/página + cabeçalho fixo).
-- **Ficha de Pedido (`src/components/OrderViewModal.tsx`)**: banner com o status da integração SGE e botão **Reenviar ao SGE** em caso de erro de saldo ou comunicação.
+  - Botões **Importar do SGE** (modal seletivo pré-marcando apenas materiais de produção e ocultando `TINTA`/`AVIAMENTO`/`OUTROS` por padrão), **Sincronizar saldos** e **Histórico SGE** (com botão **Reenviar pendentes** em lote e selo **Estorno pendente**).
+  - Vínculo rápido por linha (**Vincular SGE**) com lista pesquisável e multi-seleção de fornecedores SGE (`SGE #ID (+N)`), permitindo escolher o fornecedor na hora do **Fechamento Diário**.
+  - Coluna **Regra de Baixa** e seção **Regra de Abatimento do Estoque** (`m²`, `Metro linear (bobina)`, `Por unidade`, margem de perda `%` e **Simulador** em tempo real).
+  - Filtro por tipo, paginação (15 itens/página + cabeçalho fixo) e seleção múltipla com checkboxes para **Excluir selecionados** em lote.
+- **Ficha de Pedido (`src/components/OrderViewModal.tsx`)**: banner com o status da integração SGE, alerta **Estorno pendente no SGE** para pedidos cancelados após a baixa e botão **Reenviar ao SGE** em caso de erro.
 
