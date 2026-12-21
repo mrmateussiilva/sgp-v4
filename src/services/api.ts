@@ -69,6 +69,8 @@ export const api = {
   updateCliente: customersApi.updateCliente,
   deleteCliente: customersApi.deleteCliente,
   importClientesBulk: customersApi.importClientesBulk,
+  sincronizarClientesOmie: customersApi.sincronizarClientesOmie,
+  buscarClientesOmie: customersApi.buscarClientesOmie,
 
   // Resources
   getVendedoresAtivos: resourcesApi.getVendedoresAtivos,
