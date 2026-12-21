@@ -278,7 +278,15 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
                     <Button type="button" size="sm" variant="outline" asChild className="h-7 text-xs">
                       <a href={nfStatus.link_danfe} target="_blank" rel="noopener noreferrer">
                         <ExternalLink className="h-3 w-3 mr-1" />
-                        Abrir DANFE
+                        Abrir / Imprimir DANFE
+                      </a>
+                    </Button>
+                  )}
+                  {nfStatus.link_xml && (
+                    <Button type="button" size="sm" variant="outline" asChild className="h-7 text-xs">
+                      <a href={nfStatus.link_xml} target="_blank" rel="noopener noreferrer">
+                        <ExternalLink className="h-3 w-3 mr-1" />
+                        Baixar XML
                       </a>
                     </Button>
                   )}

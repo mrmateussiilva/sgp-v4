@@ -28,6 +28,7 @@ import {
   FileText,
   Printer,
   MoreHorizontal,
+  ExternalLink,
   Receipt,
 } from 'lucide-react';
 
@@ -631,15 +632,68 @@ const OrderTableRowComponent = (props: OrderTableRowProps) => {
                     size="icon"
                     variant="ghost"
                     onClick={() => handleEmitirNfClick(order)}
-                    className="h-8 w-8 rounded-lg text-slate-700 dark:text-slate-300 transition-all duration-200 hover:bg-emerald-500/10 hover:text-emerald-600 dark:hover:text-emerald-400 active:scale-95"
+                    className={cn(
+                      "h-8 w-8 rounded-lg transition-all duration-200 active:scale-95",
+                      order.omie_nf_status === 'faturada'
+                        ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300"
+                        : order.omie_nf_status === 'pendente_envio' || order.omie_nf_status === 'erro_rede'
+                          ? "bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300"
+                          : order.omie_nf_status === 'pedido_criado'
+                            ? "bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/50 dark:text-blue-300"
+                            : "text-slate-700 dark:text-slate-300 hover:bg-emerald-500/10 hover:text-emerald-600 dark:hover:text-emerald-400"
+                    )}
                     aria-label={`Emitir NF-e do pedido ${order.numero || order.id}`}
-                    title="Emitir NF-e (Omie)"
+                    title={
+                      order.omie_nf_status === 'faturada'
+                        ? `NF-e ${order.omie_numero_nf ? `Nº ${order.omie_numero_nf} ` : ''}emitida (clique para ver/imprimir)`
+                        : order.omie_nf_status === 'pendente_envio' || order.omie_nf_status === 'erro_rede'
+                          ? 'NF-e pendente de envio (sem conexão)'
+                          : order.omie_nf_status === 'pedido_criado'
+                            ? 'Pedido criado no Omie (aguardando faturamento)'
+                            : 'Emitir NF-e (Omie)'
+                    }
                   >
                     <Receipt className="h-4 w-4" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>
-                  <p>Emitir NF-e (Omie)</p>
+                  <p>
+                    {order.omie_nf_status === 'faturada'
+                      ? `NF-e ${order.omie_numero_nf ? `Nº ${order.omie_numero_nf} ` : ''}emitida`
+                      : order.omie_nf_status === 'pendente_envio' || order.omie_nf_status === 'erro_rede'
+                        ? 'NF-e pendente de envio (offline)'
+                        : order.omie_nf_status === 'pedido_criado'
+                          ? 'Aguardando faturamento no Omie'
+                          : 'Emitir NF-e (Omie)'}
+                  </p>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
+
+          {order.omie_nf_status === 'faturada' && order.omie_link_danfe && (
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    asChild
+                    className="h-8 w-8 rounded-lg text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-950/50 transition-all duration-200 active:scale-95"
+                  >
+                    <a
+                      href={order.omie_link_danfe}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Abrir DANFE do pedido ${order.numero || order.id}`}
+                      title="Abrir / Imprimir DANFE"
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                    </a>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <p>Abrir / Imprimir DANFE</p>
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>

@@ -92,6 +92,10 @@ export interface OrderWithItems {
   valor_frete?: number;
   created_at?: string | null;
   updated_at?: string | null;
+  omie_nf_status?: string | null;
+  omie_numero_nf?: string | null;
+  omie_link_danfe?: string | null;
+  omie_link_xml?: string | null;
   status: OrderStatus;
   prioridade?: string;
   forma_envio?: string;
