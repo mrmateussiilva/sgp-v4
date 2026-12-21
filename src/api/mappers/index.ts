@@ -280,6 +280,7 @@ export const mapMaterialFromApi = (material: MaterialApi): MaterialEntity => ({
     estoque_metros: Number(material.estoque_metros ?? 0),
     estoque_minimo: Number(material.estoque_minimo ?? 0),
     sge_produto_id: material.sge_produto_id ?? null,
+    sge_vinculos_json: material.sge_vinculos_json ?? '[]',
     modo_baixa: (material.modo_baixa as 'm2' | 'linear' | 'unidade') || 'm2',
     largura_bobina: Number(material.largura_bobina ?? 1.5),
     perda_percent: Number(material.perda_percent ?? 0),
@@ -294,6 +295,7 @@ export const buildMaterialCreatePayload = (payload: MaterialPayload): MaterialPa
     estoque_metros: Number(payload.estoque_metros ?? 0),
     estoque_minimo: Number(payload.estoque_minimo ?? 0),
     sge_produto_id: payload.sge_produto_id ? Number(payload.sge_produto_id) : null,
+    sge_vinculos_json: payload.sge_vinculos_json ?? '[]',
     modo_baixa: payload.modo_baixa || 'm2',
     largura_bobina: Number(payload.largura_bobina ?? 1.5),
     perda_percent: Number(payload.perda_percent ?? 0),
@@ -320,6 +322,9 @@ export const buildMaterialUpdatePayload = (payload: Partial<MaterialPayload>): R
     }
     if (payload.sge_produto_id !== undefined) {
         update.sge_produto_id = payload.sge_produto_id ? Number(payload.sge_produto_id) : null;
+    }
+    if (payload.sge_vinculos_json !== undefined) {
+        update.sge_vinculos_json = payload.sge_vinculos_json || '[]';
     }
     if (payload.modo_baixa !== undefined) {
         update.modo_baixa = payload.modo_baixa || 'm2';

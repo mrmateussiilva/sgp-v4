@@ -257,7 +257,13 @@ export const resourcesApi = {
         pedidos_pendentes_count: number;
         pedidos_ja_descontados_count: number;
         pedidos_pendentes: Array<{ id: number; numero: string; cliente: string }>;
-        itens: Array<{ produto_id: number; quantidade: string; materiais: string[] }>;
+        itens: Array<{
+            material_id?: number;
+            produto_id: number;
+            quantidade: string;
+            materiais: string[];
+            opcoes_sge?: Array<{ produto_id: number; nome: string }>;
+        }>;
         pode_descontar: boolean;
     }> => {
         requireSessionToken();
@@ -267,7 +273,10 @@ export const resourcesApi = {
         return response.data;
     },
 
-    executarSgeFechamentoDia: async (data: string): Promise<{
+    executarSgeFechamentoDia: async (
+        data: string,
+        escolhas?: Record<number, number>
+    ): Promise<{
         ok: boolean;
         referencia: string | null;
         pedidos_processados: number;
@@ -276,7 +285,10 @@ export const resourcesApi = {
         mensagem: string;
     }> => {
         requireSessionToken();
-        const response = await apiClient.post(`${MATERIAIS_ENDPOINT}/sge-fechamento-dia`, { data });
+        const response = await apiClient.post(`${MATERIAIS_ENDPOINT}/sge-fechamento-dia`, {
+            data,
+            ...(escolhas ? { escolhas } : {}),
+        });
         return response.data;
     },
 

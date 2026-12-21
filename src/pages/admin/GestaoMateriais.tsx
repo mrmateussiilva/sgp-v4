@@ -25,6 +25,7 @@ interface Material {
   estoque_metros: number | string;
   estoque_minimo?: number | string;
   sge_produto_id?: number | null;
+  sge_vinculos_json?: string;
   modo_baixa?: 'm2' | 'linear' | 'unidade' | string;
   largura_bobina?: number | string;
   perda_percent?: number | string;
@@ -49,9 +50,39 @@ interface SgeDailyPreview {
   pedidos_pendentes_count: number;
   pedidos_ja_descontados_count: number;
   pedidos_pendentes: Array<{ id: number; numero: string; cliente: string }>;
-  itens: Array<{ produto_id: number; quantidade: string; materiais: string[] }>;
+  itens: Array<{
+    material_id?: number;
+    produto_id: number;
+    quantidade: string;
+    materiais: string[];
+    opcoes_sge?: Array<{ produto_id: number; nome: string }>;
+  }>;
   pode_descontar: boolean;
 }
+
+const parseMaterialSgeVinculos = (material: Material): Array<{ produto_id: number; nome: string }> => {
+  const result: Array<{ produto_id: number; nome: string }> = [];
+  const seen = new Set<number>();
+  try {
+    const parsed = JSON.parse(material.sge_vinculos_json || '[]');
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed) {
+        const pid = Number(entry?.produto_id);
+        if (Number.isFinite(pid) && pid > 0 && !seen.has(pid)) {
+          seen.add(pid);
+          result.push({ produto_id: pid, nome: String(entry?.nome || `SGE #${pid}`) });
+        }
+      }
+    }
+  } catch {
+    // ignore malformed json
+  }
+  const primary = Number(material.sge_produto_id ?? 0);
+  if (Number.isFinite(primary) && primary > 0 && !seen.has(primary)) {
+    result.unshift({ produto_id: primary, nome: `SGE #${primary}` });
+  }
+  return result;
+};
 
 interface GestaoMateriaisProps {
   embedded?: boolean;
@@ -97,6 +128,7 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   const [isAdjusting, setIsAdjusting] = useState(false);
   const [sgeLinkTarget, setSgeLinkTarget] = useState<Material | null>(null);
   const [sgeLinkValue, setSgeLinkValue] = useState('');
+  const [sgeLinkSelected, setSgeLinkSelected] = useState<Array<{ produto_id: number; nome: string }>>([]);
   const [sgeLinkSearch, setSgeLinkSearch] = useState('');
   const [sgeLinkManualMode, setSgeLinkManualMode] = useState(false);
   const [isLinkingSge, setIsLinkingSge] = useState(false);
@@ -112,6 +144,7 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   const [showDailyModal, setShowDailyModal] = useState(false);
   const [dailyDate, setDailyDate] = useState(() => getLocalDateString());
   const [dailyPreview, setDailyPreview] = useState<SgeDailyPreview | null>(null);
+  const [dailyEscolhas, setDailyEscolhas] = useState<Record<number, number>>({});
   const [isLoadingDaily, setIsLoadingDaily] = useState(false);
   const [isApplyingDaily, setIsApplyingDaily] = useState(false);
   const [dailyError, setDailyError] = useState<string | null>(null);
@@ -410,8 +443,10 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   };
 
   const handleOpenSgeLink = (material: Material) => {
+    const existingVinculos = parseMaterialSgeVinculos(material);
     setSgeLinkTarget(material);
-    setSgeLinkValue(material.sge_produto_id ? String(material.sge_produto_id) : '');
+    setSgeLinkSelected(existingVinculos);
+    setSgeLinkValue(existingVinculos[0] ? String(existingVinculos[0].produto_id) : '');
     setSgeLinkSearch('');
     setSgeLinkManualMode(false);
     setSgeProdutosError(null);
@@ -526,6 +561,13 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
     try {
       const data = await resourcesApi.getSgeFechamentoDia(targetDate);
       setDailyPreview(data);
+      const defaults: Record<number, number> = {};
+      for (const it of data.itens) {
+        if (it.material_id) {
+          defaults[it.material_id] = it.produto_id;
+        }
+      }
+      setDailyEscolhas(defaults);
     } catch (err: unknown) {
       const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
       setDailyError(typeof detail === 'string' ? detail : 'Não foi possível carregar o consumo do dia.');
@@ -546,7 +588,11 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
     setIsApplyingDaily(true);
     setDailyError(null);
     try {
-      const res = await resourcesApi.executarSgeFechamentoDia(dailyDate);
+      const hasEscolhas = Object.keys(dailyEscolhas).length > 0;
+      const res = await resourcesApi.executarSgeFechamentoDia(
+        dailyDate,
+        hasEscolhas ? dailyEscolhas : undefined
+      );
       toast({
         title: 'Baixa diária concluída no SGE',
         description: res.referencia
@@ -632,19 +678,33 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
 
   const handleSaveSgeLink = async (overrideValue?: string) => {
     if (!sgeLinkTarget || !sessionToken) return;
-    const raw = (overrideValue ?? sgeLinkValue).trim();
+    const isClearing = overrideValue === '';
+    let finalVinculos = sgeLinkSelected;
     let parsedId: number | null = null;
-    if (raw !== '') {
-      const n = Number.parseInt(raw, 10);
-      if (!Number.isFinite(n) || n <= 0) {
-        toast({
-          title: 'ID inválido',
-          description: 'Informe um ID numérico positivo do produto no SGE (ex.: 17).',
-          variant: 'destructive',
-        });
-        return;
+
+    if (isClearing) {
+      finalVinculos = [];
+      parsedId = null;
+    } else if (sgeLinkManualMode || sgeProdutos.length === 0) {
+      const raw = (overrideValue ?? sgeLinkValue).trim();
+      if (raw !== '') {
+        const n = Number.parseInt(raw, 10);
+        if (!Number.isFinite(n) || n <= 0) {
+          toast({
+            title: 'ID inválido',
+            description: 'Informe um ID numérico positivo do produto no SGE (ex.: 17).',
+            variant: 'destructive',
+          });
+          return;
+        }
+        parsedId = n;
+        const found = sgeProdutos.find((p) => p.id === n);
+        finalVinculos = [{ produto_id: n, nome: found?.nome || `SGE #${n}` }];
+      } else {
+        finalVinculos = [];
       }
-      parsedId = n;
+    } else {
+      parsedId = finalVinculos[0]?.produto_id ?? null;
     }
 
     setIsLinkingSge(true);
@@ -657,13 +717,16 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
         estoque_metros: Number(sgeLinkTarget.estoque_metros ?? 0),
         estoque_minimo: Number(sgeLinkTarget.estoque_minimo ?? 0),
         sge_produto_id: parsedId,
+        sge_vinculos_json: JSON.stringify(finalVinculos),
         ativo: sgeLinkTarget.ativo,
         observacao: sgeLinkTarget.observacao || '',
       });
       toast({
         title: parsedId ? 'Vínculo SGE salvo' : 'Vínculo SGE removido',
         description: parsedId
-          ? `${sgeLinkTarget.nome} vinculado ao produto SGE #${parsedId}.`
+          ? finalVinculos.length > 1
+            ? `${sgeLinkTarget.nome} vinculado a ${finalVinculos.length} fornecedores no SGE.`
+            : `${sgeLinkTarget.nome} vinculado ao produto SGE #${parsedId}.`
           : `${sgeLinkTarget.nome} desvinculado do SGE.`,
       });
       setSgeLinkTarget(null);
@@ -1049,31 +1112,38 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                         </div>
                       </TableCell>
                       <TableCell>
-                        {material.sge_produto_id ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            className="h-7 px-2 text-xs gap-1"
-                            onClick={() => handleOpenSgeLink(material)}
-                            aria-label={`Editar vínculo SGE de ${material.nome}`}
-                          >
-                            <Link2 className="h-3 w-3 text-emerald-600" />
-                            SGE #{material.sge_produto_id}
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-7 px-2 text-xs gap-1 text-muted-foreground"
-                            onClick={() => handleOpenSgeLink(material)}
-                            aria-label={`Vincular ${material.nome} ao SGE`}
-                          >
-                            <Link2 className="h-3 w-3" />
-                            Vincular SGE
-                          </Button>
-                        )}
+                        {(() => {
+                          const vinculos = parseMaterialSgeVinculos(material);
+                          if (vinculos.length > 0) {
+                            return (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                className="h-7 px-2 text-xs gap-1"
+                                onClick={() => handleOpenSgeLink(material)}
+                                aria-label={`Editar vínculo SGE de ${material.nome}`}
+                              >
+                                <Link2 className="h-3 w-3 text-emerald-600" />
+                                SGE #{vinculos[0].produto_id}
+                                {vinculos.length > 1 ? ` (+${vinculos.length - 1})` : ''}
+                              </Button>
+                            );
+                          }
+                          return (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2 text-xs gap-1 text-muted-foreground"
+                              onClick={() => handleOpenSgeLink(material)}
+                              aria-label={`Vincular ${material.nome} ao SGE`}
+                            >
+                              <Link2 className="h-3 w-3" />
+                              Vincular SGE
+                            </Button>
+                          );
+                        })()}
                       </TableCell>
                       <TableCell className="text-right">
                         R$ {Number(material.valor_metro).toFixed(2).replace('.', ',')}
@@ -1504,12 +1574,21 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                       );
                     })
                     .map((prod) => {
-                      const isSelected = sgeLinkValue === String(prod.id);
+                      const isSelected = sgeLinkSelected.some((v) => v.produto_id === prod.id);
                       return (
                         <button
                           key={prod.id}
                           type="button"
-                          onClick={() => setSgeLinkValue(String(prod.id))}
+                          onClick={() => {
+                            setSgeLinkSelected((prev) => {
+                              const exists = prev.some((v) => v.produto_id === prod.id);
+                              const next = exists
+                                ? prev.filter((v) => v.produto_id !== prod.id)
+                                : [...prev, { produto_id: prod.id, nome: prod.nome }];
+                              setSgeLinkValue(next[0] ? String(next[0].produto_id) : '');
+                              return next;
+                            });
+                          }}
                           className={`w-full max-w-full overflow-hidden text-left px-3 py-2 text-sm flex items-center justify-between gap-2 transition-colors ${
                             isSelected
                               ? 'bg-primary/10 border-l-2 border-l-primary font-medium'
@@ -1534,11 +1613,12 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                       );
                     })}
                 </div>
-                <div className="flex justify-end">
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>{sgeLinkSelected.length} fornecedor(es) selecionado(s)</span>
                   <button
                     type="button"
                     onClick={() => setSgeLinkManualMode(true)}
-                    className="text-xs text-muted-foreground hover:text-foreground underline"
+                    className="hover:text-foreground underline"
                   >
                     Digitar ID manualmente
                   </button>
@@ -1851,13 +1931,46 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {dailyPreview.itens.map((item) => (
-                    <TableRow key={item.produto_id}>
-                      <TableCell className="font-mono text-xs">SGE #{item.produto_id}</TableCell>
-                      <TableCell className="text-sm">{item.materiais.join(', ') || '—'}</TableCell>
-                      <TableCell className="text-right font-semibold">{item.quantidade}</TableCell>
-                    </TableRow>
-                  ))}
+                  {dailyPreview.itens.map((item) => {
+                    const rowKey = item.material_id ?? item.produto_id;
+                    const opcoes = item.opcoes_sge || [];
+                    const selectedPid =
+                      item.material_id && dailyEscolhas[item.material_id]
+                        ? dailyEscolhas[item.material_id]
+                        : item.produto_id;
+                    return (
+                      <TableRow key={rowKey}>
+                        <TableCell className="text-xs">
+                          {opcoes.length > 1 && item.material_id ? (
+                            <Select
+                              value={String(selectedPid)}
+                              onValueChange={(val) =>
+                                setDailyEscolhas((prev) => ({
+                                  ...prev,
+                                  [item.material_id as number]: Number(val),
+                                }))
+                              }
+                            >
+                              <SelectTrigger className="h-8 text-xs min-w-[200px]" aria-label={`Fornecedor SGE para ${item.materiais.join(', ')}`}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {opcoes.map((op) => (
+                                  <SelectItem key={op.produto_id} value={String(op.produto_id)} className="text-xs">
+                                    #{op.produto_id} — {op.nome}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <span className="font-mono">SGE #{item.produto_id}</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-sm">{item.materiais.join(', ') || '—'}</TableCell>
+                        <TableCell className="text-right font-semibold">{item.quantidade}</TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             )}

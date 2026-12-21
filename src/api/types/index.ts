@@ -111,6 +111,7 @@ export interface MaterialApi {
     estoque_metros: number;
     estoque_minimo?: number;
     sge_produto_id?: number | null;
+    sge_vinculos_json?: string;
     modo_baixa?: 'm2' | 'linear' | 'unidade' | string;
     largura_bobina?: number;
     perda_percent?: number;
@@ -244,6 +245,7 @@ export interface MaterialPayload {
     estoque_metros: number;
     estoque_minimo?: number;
     sge_produto_id?: number | null;
+    sge_vinculos_json?: string;
     modo_baixa?: 'm2' | 'linear' | 'unidade' | string;
     largura_bobina?: number;
     perda_percent?: number;

@@ -321,6 +321,33 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
     fireEvent.click(screen.getByRole('button', { name: /selecionar todos/i }));
     expect(screen.getByRole('button', { name: /importar selecionados \(3\)/i })).toBeInTheDocument();
   }, 15000);
+
+  it('vincula múltiplos fornecedores SGE em um único material e exibe badge +N', async () => {
+    vi.mocked(getMateriais).mockResolvedValueOnce([
+      {
+        id: 20,
+        nome: 'TACTEL',
+        tipo: 'TECIDO',
+        valor_metro: 25,
+        estoque_metros: 80,
+        estoque_minimo: 10,
+        sge_produto_id: 17,
+        sge_vinculos_json: JSON.stringify([
+          { produto_id: 17, nome: 'Tactel Premium' },
+          { produto_id: 23, nome: 'Lona Frontlit' },
+        ]),
+        ativo: true,
+      },
+    ] as never);
+
+    vi.mocked(updateMaterial).mockResolvedValueOnce({} as never);
+
+    render(<GestaoMateriais embedded />);
+    expect(await screen.findByText('SGE #17 (+1)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar vínculo SGE de TACTEL' }));
+    expect(await screen.findByText('2 fornecedor(es) selecionado(s)')).toBeInTheDocument();
+  });
 });
 
 describe('Admin - card Materiais com resumo real', () => {
