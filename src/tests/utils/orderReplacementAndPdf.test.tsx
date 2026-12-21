@@ -16,6 +16,7 @@ vi.mock('@/services/api', () => ({
     getOmieNfStatus: vi.fn().mockResolvedValue({ pedido_id: 105, status: 'nao_emitida' }),
     getOmieNfPreview: vi.fn(),
     getOmieProdutos: vi.fn().mockResolvedValue({ omie_configured: true, offline: false, produtos: [] }),
+    getOmieTransportadoras: vi.fn().mockResolvedValue({ omie_configured: true, offline: false, transportadoras: [] }),
     buscarClientesOmie: vi.fn().mockResolvedValue({ omie_configured: true, offline: false, clientes: [] }),
     emitirOmieNf: vi.fn(),
     consultarOmieNf: vi.fn(),
@@ -297,6 +298,13 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
         dados_adicionais_item: 'Material: Tactel | Medidas: 2x1m | Acabamento: Overloque',
       }],
       valor_frete: 20,
+      transporte: {
+        codigo_transportadora: null,
+        modalidade: '0',
+        quantidade_volumes: 1,
+        especie_volumes: 'VOLUME',
+        forma_envio_pedido: 'Jadlog',
+      },
       dados_adicionais_nf: 'Pedido SGP #000109',
       auto_faturar_default: false,
       campos_faltantes: ['CPF/CNPJ do cliente'],
@@ -307,6 +315,13 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
       produtos: [
         { codigo_produto: 1001, codigo: 'p01', descricao: 'Painel Sublimado', ncm: '49119900', cfop: '5102', unidade: 'UN' },
         { codigo_produto: 1002, codigo: 't01', descricao: 'Totem', ncm: '39269090', cfop: '5102', unidade: 'UN' },
+      ],
+    });
+    vi.mocked(api.getOmieTransportadoras).mockResolvedValueOnce({
+      omie_configured: true,
+      offline: false,
+      transportadoras: [
+        { codigo_transportadora: 5501, nome: 'Jadlog', razao_social: 'JADLOG LOGISTICA SA', cnpj: '04884082000135' },
       ],
     });
     vi.mocked(api.buscarClientesOmie).mockResolvedValueOnce({
@@ -359,6 +374,11 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
             }),
           ],
           valor_frete: 20,
+          transporte: expect.objectContaining({
+            codigo_transportadora: 5501,
+            modalidade: '0',
+            quantidade_volumes: 1,
+          }),
         })
       );
     });

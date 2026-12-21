@@ -431,6 +431,15 @@ export interface OmieNotaFiscalPreview {
         codigo_produto?: number | null;
     }>;
     valor_frete: number;
+    transporte?: {
+        codigo_transportadora?: number | null;
+        modalidade: string;
+        quantidade_volumes: number;
+        especie_volumes: string;
+        peso_bruto?: number;
+        peso_liquido?: number;
+        forma_envio_pedido?: string;
+    };
     dados_adicionais_nf: string;
     auto_faturar_default: boolean;
     campos_faltantes: string[];
@@ -441,6 +450,7 @@ export interface OmieEmitirNfPayload {
     cliente_fiscal?: OmieNotaFiscalPreview['cliente_fiscal'];
     itens?: OmieNotaFiscalPreview['itens'];
     valor_frete?: number;
+    transporte?: OmieNotaFiscalPreview['transporte'];
     dados_adicionais_nf?: string;
 }
 

@@ -523,6 +523,38 @@ export const resourcesApi = {
         return true;
     },
 
+    getOmieTransportadoras: async (): Promise<{
+        omie_configured: boolean;
+        offline: boolean;
+        transportadoras: Array<{
+            codigo_transportadora: number;
+            nome: string;
+            razao_social?: string;
+            cnpj?: string;
+            cidade?: string;
+            estado?: string;
+            telefone?: string;
+        }>;
+        erro?: string;
+    }> => {
+        requireSessionToken();
+        const response = await apiClient.get('/tipos-envios/omie/transportadoras');
+        return response.data;
+    },
+
+    sincronizarTransportadorasOmie: async (): Promise<{
+        ok: boolean;
+        total_omie: number;
+        criadas: number;
+        atualizadas: number;
+        ignoradas: number;
+    }> => {
+        requireSessionToken();
+        const response = await apiClient.post('/tipos-envios/sincronizar-omie');
+        clearFormasEnvioCache();
+        return response.data;
+    },
+
     // --- Formas de Pagamento ---
     getFormasPagamento: async (): Promise<FormaPagamentoEntity[]> => {
         requireSessionToken();

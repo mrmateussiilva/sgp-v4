@@ -410,6 +410,11 @@ export const mapFormaEnvioFromApi = (forma: FormaEnvioApi): FormaEnvioEntity => 
     prazo_dias: Number(forma.prazo_dias ?? 0),
     ativo: Boolean(forma.ativo),
     observacao: forma.observacao ?? undefined,
+    omie_transportadora_id: forma.omie_transportadora_id ?? null,
+    cnpj: forma.cnpj ?? null,
+    razao_social: forma.razao_social ?? null,
+    cidade: forma.cidade ?? null,
+    estado: forma.estado ?? null,
 });
 
 export const buildFormaEnvioCreatePayload = (payload: FormaEnvioPayload): FormaEnvioPayload => ({
@@ -418,6 +423,11 @@ export const buildFormaEnvioCreatePayload = (payload: FormaEnvioPayload): FormaE
     prazo_dias: Number(payload.prazo_dias ?? 0),
     ativo: payload.ativo ?? true,
     observacao: normalizeNullableString(payload.observacao),
+    omie_transportadora_id: payload.omie_transportadora_id ?? null,
+    cnpj: normalizeNullableString(payload.cnpj),
+    razao_social: normalizeNullableString(payload.razao_social),
+    cidade: normalizeNullableString(payload.cidade),
+    estado: normalizeNullableString(payload.estado),
 });
 
 export const buildFormaEnvioUpdatePayload = (payload: Partial<FormaEnvioPayload>): Record<string, any> => {
@@ -427,6 +437,11 @@ export const buildFormaEnvioUpdatePayload = (payload: Partial<FormaEnvioPayload>
     if (payload.prazo_dias !== undefined) update.prazo_dias = Number(payload.prazo_dias ?? 0);
     if (payload.ativo !== undefined) update.ativo = Boolean(payload.ativo);
     if (payload.observacao !== undefined) update.observacao = normalizeNullableString(payload.observacao);
+    if (payload.omie_transportadora_id !== undefined) update.omie_transportadora_id = payload.omie_transportadora_id ?? null;
+    if (payload.cnpj !== undefined) update.cnpj = normalizeNullableString(payload.cnpj);
+    if (payload.razao_social !== undefined) update.razao_social = normalizeNullableString(payload.razao_social);
+    if (payload.cidade !== undefined) update.cidade = normalizeNullableString(payload.cidade);
+    if (payload.estado !== undefined) update.estado = normalizeNullableString(payload.estado);
     return sanitizePayload(update);
 };
 
