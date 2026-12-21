@@ -90,6 +90,18 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
   const [omieCliQuery, setOmieCliQuery] = useState('');
   const [omieCliLoading, setOmieCliLoading] = useState(false);
   const [omieCliResults, setOmieCliResults] = useState<OmieClienteResumo[]>([]);
+  const [omieTransportadoras, setOmieTransportadoras] = useState<
+    Array<{ codigo_transportadora: number; nome: string; razao_social?: string; cnpj?: string; cidade?: string; estado?: string }>
+  >([]);
+  const [transporte, setTransporte] = useState<NonNullable<OmieNotaFiscalPreview['transporte']>>({
+    codigo_transportadora: null,
+    modalidade: '0',
+    quantidade_volumes: 1,
+    especie_volumes: 'VOLUME',
+    peso_bruto: 0,
+    peso_liquido: 0,
+    forma_envio_pedido: '',
+  });
 
   useEffect(() => {
     if (!isOpen || !order?.id) return;
@@ -98,12 +110,15 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
     Promise.all([
       api.getOmieNfPreview(order.id),
       api.getOmieProdutos ? api.getOmieProdutos().catch(() => null) : Promise.resolve(null),
+      api.getOmieTransportadoras ? api.getOmieTransportadoras().catch(() => null) : Promise.resolve(null),
     ])
-      .then(([prev, prodsRes]) => {
+      .then(([prev, prodsRes, transpRes]) => {
         if (!active) return;
         const prods = prodsRes?.produtos || [];
+        const transps = transpRes?.transportadoras || [];
         setOmieProdutos(prods);
         setOmieProdutosOffline(Boolean(prodsRes?.offline));
+        setOmieTransportadoras(transps);
 
         const enrichedItens = prev.itens.map((it) => {
           if (it.codigo_produto) return it;
@@ -117,10 +132,37 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
           };
         });
 
+        const baseTr: NonNullable<OmieNotaFiscalPreview['transporte']> = prev.transporte || {
+          codigo_transportadora: null,
+          modalidade: Number(prev.valor_frete ?? 0) > 0 ? '0' : '9',
+          quantidade_volumes: 1,
+          especie_volumes: 'VOLUME',
+          peso_bruto: 0,
+          peso_liquido: 0,
+          forma_envio_pedido: order.forma_envio || '',
+        };
+        if (!baseTr.codigo_transportadora && baseTr.forma_envio_pedido && transps.length > 0) {
+          const fNorm = baseTr.forma_envio_pedido.trim().toLowerCase();
+          const matchedTr = transps.find(
+            (t) =>
+              t.nome.trim().toLowerCase() === fNorm ||
+              (t.razao_social || '').trim().toLowerCase() === fNorm ||
+              t.nome.trim().toLowerCase().includes(fNorm) ||
+              fNorm.includes(t.nome.trim().toLowerCase())
+          );
+          if (matchedTr) {
+            baseTr.codigo_transportadora = matchedTr.codigo_transportadora;
+            if (baseTr.modalidade === '9') {
+              baseTr.modalidade = '0';
+            }
+          }
+        }
+
         setNfStatus(prev.nf);
         setClienteFiscal(prev.cliente_fiscal);
         setItens(enrichedItens);
         setValorFrete(String(prev.valor_frete ?? 0));
+        setTransporte(baseTr);
         setDadosAdicionais(prev.dados_adicionais_nf || '');
         setFaturarAgora(Boolean(prev.auto_faturar_default));
         setCamposFaltantes(prev.campos_faltantes || []);
@@ -161,6 +203,7 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
         cliente_fiscal: clienteFiscal,
         itens,
         valor_frete: freteNum,
+        transporte,
         dados_adicionais_nf: dadosAdicionais,
       });
       setNfStatus(updated);
@@ -628,6 +671,91 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+
+            {/* Transporte e Volumes (DANFE) */}
+            <div className="rounded-lg border p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Transporte e Volumes (DANFE)
+                </div>
+                {transporte.forma_envio_pedido && (
+                  <span className="text-[11px] text-muted-foreground">
+                    Envio do pedido: <strong>{transporte.forma_envio_pedido}</strong>
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end text-xs">
+                <div className="sm:col-span-5 space-y-1">
+                  <Label htmlFor="omie-transp-nf" className="text-[11px]">Transportadora (Omie)</Label>
+                  <select
+                    id="omie-transp-nf"
+                    aria-label="Transportadora Omie"
+                    value={transporte.codigo_transportadora ?? ''}
+                    onChange={(e) => {
+                      const cod = e.target.value ? Number(e.target.value) : null;
+                      setTransporte((prev) => ({
+                        ...prev,
+                        codigo_transportadora: cod,
+                        modalidade: cod && prev.modalidade === '9' ? '0' : prev.modalidade,
+                      }));
+                    }}
+                    disabled={isFaturada}
+                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    <option value="">— Sem transportadora vinculada —</option>
+                    {omieTransportadoras.map((tr) => (
+                      <option key={tr.codigo_transportadora} value={tr.codigo_transportadora}>
+                        {tr.nome} {tr.cnpj ? `(CNPJ ${tr.cnpj})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-4 space-y-1">
+                  <Label htmlFor="omie-mod-frete" className="text-[11px]">Modalidade do Frete</Label>
+                  <select
+                    id="omie-mod-frete"
+                    aria-label="Modalidade do Frete"
+                    value={transporte.modalidade}
+                    onChange={(e) => setTransporte((prev) => ({ ...prev, modalidade: e.target.value }))}
+                    disabled={isFaturada}
+                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    <option value="0">0 — Remetente (CIF)</option>
+                    <option value="1">1 — Destinatário (FOB)</option>
+                    <option value="2">2 — Terceiros</option>
+                    <option value="9">9 — Sem Transporte / Retirada</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-1 space-y-1">
+                  <Label htmlFor="omie-vol-qtd" className="text-[11px]">Volumes</Label>
+                  <Input
+                    id="omie-vol-qtd"
+                    type="number"
+                    min={0}
+                    value={transporte.quantidade_volumes}
+                    onChange={(e) =>
+                      setTransporte((prev) => ({
+                        ...prev,
+                        quantidade_volumes: Math.max(0, Number.parseInt(e.target.value || '0', 10) || 0),
+                      }))
+                    }
+                    className="h-8 text-xs px-2"
+                    disabled={isFaturada || transporte.modalidade === '9'}
+                  />
+                </div>
+                <div className="sm:col-span-2 space-y-1">
+                  <Label htmlFor="omie-vol-esp" className="text-[11px]">Espécie</Label>
+                  <Input
+                    id="omie-vol-esp"
+                    value={transporte.especie_volumes || ''}
+                    onChange={(e) => setTransporte((prev) => ({ ...prev, especie_volumes: e.target.value }))}
+                    placeholder="VOLUME"
+                    className="h-8 text-xs px-2"
+                    disabled={isFaturada || transporte.modalidade === '9'}
+                  />
+                </div>
               </div>
             </div>
 

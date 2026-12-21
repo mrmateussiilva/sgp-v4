@@ -55,6 +55,8 @@ export const api = {
   getOmieNfStatus: ordersApi.getOmieNfStatus,
   getOmieNfPreview: ordersApi.getOmieNfPreview,
   getOmieProdutos: ordersApi.getOmieProdutos,
+  getOmieTransportadoras: resourcesApi.getOmieTransportadoras,
+  sincronizarTransportadorasOmie: resourcesApi.sincronizarTransportadorasOmie,
   emitirOmieNf: ordersApi.emitirOmieNf,
   consultarOmieNf: ordersApi.consultarOmieNf,
   getOrderFicha: ordersApi.getOrderFicha,
@@ -157,6 +159,8 @@ export const getFormasEnvio = async (_?: string) => resourcesApi.getFormasEnvio(
 export const createFormaEnvio = (_: string, req: any) => resourcesApi.createFormaEnvio(req);
 export const updateFormaEnvio = (_: string, req: any) => resourcesApi.updateFormaEnvio(req);
 export const deleteFormaEnvio = (_: string, id: number) => resourcesApi.deleteFormaEnvio(id);
+export const getOmieTransportadoras = () => resourcesApi.getOmieTransportadoras();
+export const sincronizarTransportadorasOmie = () => resourcesApi.sincronizarTransportadorasOmie();
 
 export const getFormasPagamento = async (_?: string) => resourcesApi.getFormasPagamento();
 export const createFormaPagamento = (_: string, req: any) => resourcesApi.createFormaPagamento(req);

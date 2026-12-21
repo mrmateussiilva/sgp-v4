@@ -169,6 +169,11 @@ export interface FormaEnvioApi {
     prazo_dias: number;
     ativo: boolean;
     observacao?: string | null;
+    omie_transportadora_id?: number | null;
+    cnpj?: string | null;
+    razao_social?: string | null;
+    cidade?: string | null;
+    estado?: string | null;
 }
 
 export interface FormaEnvioPayload {
@@ -177,6 +182,11 @@ export interface FormaEnvioPayload {
     prazo_dias: number;
     ativo: boolean;
     observacao?: string | null;
+    omie_transportadora_id?: number | null;
+    cnpj?: string | null;
+    razao_social?: string | null;
+    cidade?: string | null;
+    estado?: string | null;
 }
 
 export interface FormaPagamentoApi {
@@ -291,6 +301,11 @@ export interface FormaEnvioEntity {
     prazo_dias: number;
     ativo: boolean;
     observacao?: string;
+    omie_transportadora_id?: number | null;
+    cnpj?: string | null;
+    razao_social?: string | null;
+    cidade?: string | null;
+    estado?: string | null;
 }
 
 export interface FormaPagamentoEntity {

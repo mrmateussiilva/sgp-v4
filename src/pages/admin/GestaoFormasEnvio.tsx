@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search, Edit, Trash2, Truck, ArrowLeft } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Truck, ArrowLeft, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,6 +17,8 @@ import {
   createFormaEnvio,
   updateFormaEnvio,
   deleteFormaEnvio,
+  getOmieTransportadoras,
+  sincronizarTransportadorasOmie,
   FormaEnvioEntity,
 } from '../../services/api';
 type FormaEnvio = FormaEnvioEntity;
@@ -31,6 +33,10 @@ export default function GestaoFormasEnvio() {
   const [isEditing, setIsEditing] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [formaToDelete, setFormaToDelete] = useState<FormaEnvio | null>(null);
+  const [syncingOmie, setSyncingOmie] = useState(false);
+  const [omieTransportadoras, setOmieTransportadoras] = useState<
+    Array<{ codigo_transportadora: number; nome: string; razao_social?: string; cnpj?: string; cidade?: string; estado?: string }>
+  >([]);
   const sessionToken = useAuthStore((state) => state.sessionToken);
 
   const [form, setForm] = useState({
@@ -40,10 +46,18 @@ export default function GestaoFormasEnvio() {
     prazo_dias: '0',
     ativo: true,
     observacao: '',
+    omie_transportadora_id: null as number | null,
+    cnpj: '',
+    razao_social: '',
+    cidade: '',
+    estado: '',
   });
 
   useEffect(() => {
     loadFormas();
+    getOmieTransportadoras()
+      .then((res) => setOmieTransportadoras(res.transportadoras || []))
+      .catch(() => setOmieTransportadoras([]));
   }, []);
 
   const loadFormas = async () => {
@@ -78,6 +92,11 @@ export default function GestaoFormasEnvio() {
         prazo_dias: forma.prazo_dias.toString(),
         ativo: forma.ativo,
         observacao: forma.observacao || '',
+        omie_transportadora_id: forma.omie_transportadora_id ?? null,
+        cnpj: forma.cnpj || '',
+        razao_social: forma.razao_social || '',
+        cidade: forma.cidade || '',
+        estado: forma.estado || '',
       });
     } else {
       setIsEditing(false);
@@ -88,6 +107,11 @@ export default function GestaoFormasEnvio() {
         prazo_dias: '0',
         ativo: true,
         observacao: '',
+        omie_transportadora_id: null,
+        cnpj: '',
+        razao_social: '',
+        cidade: '',
+        estado: '',
       });
     }
     setShowModal(true);
@@ -102,6 +126,11 @@ export default function GestaoFormasEnvio() {
       prazo_dias: '0',
       ativo: true,
       observacao: '',
+      omie_transportadora_id: null,
+      cnpj: '',
+      razao_social: '',
+      cidade: '',
+      estado: '',
     });
   };
 
@@ -137,6 +166,11 @@ export default function GestaoFormasEnvio() {
           prazo_dias: prazo,
           ativo: form.ativo,
           observacao: form.observacao || null,
+          omie_transportadora_id: form.omie_transportadora_id,
+          cnpj: form.cnpj || null,
+          razao_social: form.razao_social || null,
+          cidade: form.cidade || null,
+          estado: form.estado || null,
         });
         toast({
           title: 'Sucesso',
@@ -154,6 +188,11 @@ export default function GestaoFormasEnvio() {
           prazo_dias: prazo,
           ativo: form.ativo,
           observacao: form.observacao || null,
+          omie_transportadora_id: form.omie_transportadora_id,
+          cnpj: form.cnpj || null,
+          razao_social: form.razao_social || null,
+          cidade: form.cidade || null,
+          estado: form.estado || null,
         });
         toast({
           title: 'Sucesso',
@@ -226,12 +265,45 @@ export default function GestaoFormasEnvio() {
             <Truck className="h-8 w-8 text-primary" />
             Gestão de Formas de Envio
           </h1>
-          <p className="text-muted-foreground">Configure formas e valores de envio</p>
+          <p className="text-muted-foreground">Configure formas de envio e vincule transportadoras do Omie</p>
         </div>
-        <Button onClick={() => handleOpenModal()} className="gap-2">
-          <Plus className="h-4 w-4" />
-          Nova Forma de Envio
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            disabled={syncingOmie}
+            onClick={async () => {
+              setSyncingOmie(true);
+              try {
+                const res = await sincronizarTransportadorasOmie();
+                await loadFormas();
+                getOmieTransportadoras()
+                  .then((r) => setOmieTransportadoras(r.transportadoras || []))
+                  .catch(() => {});
+                toast({
+                  title: 'Transportadoras sincronizadas com o Omie',
+                  description: `${res.atualizadas} vinculada(s)/atualizada(s) e ${res.criadas} importada(s) (${res.total_omie} no Omie).`,
+                });
+              } catch (err: any) {
+                const detail = err?.response?.data?.detail;
+                toast({
+                  title: 'Falha ao sincronizar com o Omie',
+                  description: typeof detail === 'string' ? detail : 'Verifique a conexão e as credenciais do Omie.',
+                  variant: 'destructive',
+                });
+              } finally {
+                setSyncingOmie(false);
+              }
+            }}
+            className="gap-2"
+          >
+            <RefreshCw className={`h-4 w-4 ${syncingOmie ? 'animate-spin' : ''}`} />
+            {syncingOmie ? 'Sincronizando Omie...' : 'Sincronizar Transportadoras (Omie)'}
+          </Button>
+          <Button onClick={() => handleOpenModal()} className="gap-2">
+            <Plus className="h-4 w-4" />
+            Nova Forma de Envio
+          </Button>
+        </div>
       </div>
 
       <Card>
@@ -254,6 +326,7 @@ export default function GestaoFormasEnvio() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Nome</TableHead>
+                  <TableHead>Vínculo Omie / CNPJ</TableHead>
                   <TableHead className="text-right">Valor</TableHead>
                   <TableHead className="text-center">Prazo (dias)</TableHead>
                   <TableHead className="text-center">Status</TableHead>
@@ -263,7 +336,7 @@ export default function GestaoFormasEnvio() {
               <TableBody>
                 {filteredFormas.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center text-muted-foreground">
+                    <TableCell colSpan={6} className="text-center text-muted-foreground">
                       Nenhuma forma de envio encontrada
                     </TableCell>
                   </TableRow>
@@ -271,6 +344,23 @@ export default function GestaoFormasEnvio() {
                   filteredFormas.map((forma) => (
                     <TableRow key={forma.id}>
                       <TableCell className="font-medium">{forma.nome}</TableCell>
+                      <TableCell className="text-xs">
+                        {forma.omie_transportadora_id ? (
+                          <div className="space-y-0.5">
+                            <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800 text-[11px]">
+                              Omie #{forma.omie_transportadora_id}
+                            </Badge>
+                            {(forma.cnpj || forma.cidade) && (
+                              <div className="text-muted-foreground text-[11px]">
+                                {forma.cnpj ? `CNPJ: ${forma.cnpj}` : ''}
+                                {forma.cidade ? ` • ${forma.cidade}/${forma.estado || ''}` : ''}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">— Sem vínculo —</span>
+                        )}
+                      </TableCell>
                       <TableCell className="text-right">
                         R$ {Number(forma.valor).toFixed(2).replace('.', ',')}
                       </TableCell>
@@ -355,6 +445,34 @@ export default function GestaoFormasEnvio() {
                   placeholder="0"
                 />
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="omie-transp">Transportadora vinculada no Omie (NF-e)</Label>
+              <select
+                id="omie-transp"
+                value={form.omie_transportadora_id ?? ''}
+                onChange={(e) => {
+                  const val = e.target.value ? Number(e.target.value) : null;
+                  const tr = val ? omieTransportadoras.find((t) => t.codigo_transportadora === val) : undefined;
+                  setForm((prev) => ({
+                    ...prev,
+                    omie_transportadora_id: val,
+                    cnpj: tr?.cnpj || (val ? prev.cnpj : ''),
+                    razao_social: tr?.razao_social || (val ? prev.razao_social : ''),
+                    cidade: tr?.cidade || (val ? prev.cidade : ''),
+                    estado: tr?.estado || (val ? prev.estado : ''),
+                  }));
+                }}
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="">— Nenhuma transportadora vinculada —</option>
+                {omieTransportadoras.map((tr) => (
+                  <option key={tr.codigo_transportadora} value={tr.codigo_transportadora}>
+                    {tr.nome} {tr.cnpj ? `(CNPJ ${tr.cnpj})` : ''}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="space-y-2">
