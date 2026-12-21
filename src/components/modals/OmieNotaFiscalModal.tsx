@@ -50,12 +50,14 @@ interface OmieNotaFiscalModalProps {
   isOpen: boolean;
   onClose: () => void;
   order: OrderWithItems | null;
+  onStatusUpdated?: (orderId: number, status: OmieNotaFiscalStatus) => void;
 }
 
 export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
   isOpen,
   onClose,
   order,
+  onStatusUpdated,
 }) => {
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
@@ -157,6 +159,7 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
       });
       setNfStatus(updated);
       setCamposFaltantes([]);
+      onStatusUpdated?.(order.id, updated);
       const toastTitle =
         updated.status === 'faturada'
           ? 'NF-e emitida no Omie'
@@ -185,6 +188,7 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
     try {
       const updated = await api.consultarOmieNf(order.id);
       setNfStatus(updated);
+      onStatusUpdated?.(order.id, updated);
       toast({
         title: 'Status da NF atualizado',
         description: updated.mensagem || 'Consulta ao Omie concluída.',

@@ -3410,6 +3410,21 @@ export default function OrderList() {
           isOpen={Boolean(omieNfOrder)}
           onClose={() => setOmieNfOrder(null)}
           order={omieNfOrder}
+          onStatusUpdated={(orderId, st) => {
+            setOrders((prev) =>
+              prev.map((o) =>
+                o.id === orderId
+                  ? {
+                      ...o,
+                      omie_nf_status: st.status,
+                      omie_numero_nf: st.numero_nf ?? o.omie_numero_nf,
+                      omie_link_danfe: st.link_danfe ?? o.omie_link_danfe,
+                      omie_link_xml: st.link_xml ?? o.omie_link_xml,
+                    }
+                  : o
+              )
+            );
+          }}
         />
 
         {/* Painel Lateral de Contexto - DESABILITADO */}
