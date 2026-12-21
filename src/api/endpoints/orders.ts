@@ -410,6 +410,7 @@ export interface OmieNotaFiscalPreview {
         valor_unitario: number;
         ncm: string;
         cfop: string;
+        dados_adicionais_item?: string;
     }>;
     valor_frete: number;
     dados_adicionais_nf: string;

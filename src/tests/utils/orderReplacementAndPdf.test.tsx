@@ -285,7 +285,14 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
         cidade: 'São Paulo',
         estado: 'SP',
       },
-      itens: [{ descricao: 'Painel 2x1', quantidade: 1, valor_unitario: 200, ncm: '49119900', cfop: '5102' }],
+      itens: [{
+        descricao: 'Painel 2x1',
+        quantidade: 1,
+        valor_unitario: 200,
+        ncm: '49119900',
+        cfop: '5102',
+        dados_adicionais_item: 'Material: Tactel | Medidas: 2x1m | Acabamento: Overloque',
+      }],
       valor_frete: 20,
       dados_adicionais_nf: 'Pedido SGP #000109',
       auto_faturar_default: false,
@@ -303,6 +310,8 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
 
     expect(await screen.findByText(/campos obrigatórios faltantes/i)).toBeInTheDocument();
     expect(screen.getByText('R$ 220,00')).toBeInTheDocument();
+    const detalheInput = screen.getByDisplayValue(/Material: Tactel/i);
+    fireEvent.change(detalheInput, { target: { value: 'Material: Tactel | Acabamento: Overloque + Ilhós' } });
 
     fireEvent.change(screen.getByLabelText(/cpf \/ cnpj/i), { target: { value: '12345678900' } });
     fireEvent.click(screen.getByRole('button', { name: /confirmar e emitir nf-e no omie/i }));
@@ -312,6 +321,11 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
         109,
         expect.objectContaining({
           cliente_fiscal: expect.objectContaining({ cpf_cnpj: '12345678900' }),
+          itens: [
+            expect.objectContaining({
+              dados_adicionais_item: expect.stringMatching(/Material: Tactel \| Acabamento: Overloque \+ Ilhós/i),
+            }),
+          ],
           valor_frete: 20,
         })
       );

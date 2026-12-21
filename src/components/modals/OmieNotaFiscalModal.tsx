@@ -341,54 +341,68 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
               </div>
               <div className="space-y-2">
                 {itens.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-2 items-end text-xs border-b pb-2 last:border-b-0 last:pb-0">
-                    <div className="col-span-12 sm:col-span-5 space-y-1">
-                      <Label className="text-[11px]">Descrição</Label>
-                      <Input
-                        value={item.descricao}
-                        onChange={(e) => updateItem(idx, 'descricao', e.target.value)}
-                        className="h-8 text-xs"
-                        disabled={isFaturada}
-                      />
+                  <div key={idx} className="space-y-2 border-b pb-3 last:border-b-0 last:pb-0 text-xs">
+                    <div className="grid grid-cols-12 gap-2 items-end">
+                      <div className="col-span-12 sm:col-span-5 space-y-1">
+                        <Label className="text-[11px]">Descrição</Label>
+                        <Input
+                          value={item.descricao}
+                          onChange={(e) => updateItem(idx, 'descricao', e.target.value)}
+                          className="h-8 text-xs"
+                          disabled={isFaturada}
+                        />
+                      </div>
+                      <div className="col-span-3 sm:col-span-1 space-y-1">
+                        <Label className="text-[11px]">Qtd</Label>
+                        <Input
+                          type="number"
+                          min={1}
+                          step="any"
+                          value={item.quantidade}
+                          onChange={(e) => updateItem(idx, 'quantidade', e.target.value)}
+                          className="h-8 text-xs px-2"
+                          disabled={isFaturada}
+                        />
+                      </div>
+                      <div className="col-span-4 sm:col-span-2 space-y-1">
+                        <Label className="text-[11px]">V. Unit (R$)</Label>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          value={item.valor_unitario}
+                          onChange={(e) => updateItem(idx, 'valor_unitario', e.target.value)}
+                          className="h-8 text-xs px-2"
+                          disabled={isFaturada}
+                        />
+                      </div>
+                      <div className="col-span-3 sm:col-span-2 space-y-1">
+                        <Label className="text-[11px]">NCM</Label>
+                        <Input
+                          value={item.ncm}
+                          onChange={(e) => updateItem(idx, 'ncm', e.target.value)}
+                          className="h-8 text-xs px-2"
+                          disabled={isFaturada}
+                        />
+                      </div>
+                      <div className="col-span-2 sm:col-span-2 space-y-1">
+                        <Label className="text-[11px]">CFOP</Label>
+                        <Input
+                          value={item.cfop}
+                          onChange={(e) => updateItem(idx, 'cfop', e.target.value)}
+                          className="h-8 text-xs px-2"
+                          disabled={isFaturada}
+                        />
+                      </div>
                     </div>
-                    <div className="col-span-3 sm:col-span-1 space-y-1">
-                      <Label className="text-[11px]">Qtd</Label>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">
+                        Detalhamento do item na NF-e (medidas, material, acabamento, observação)
+                      </Label>
                       <Input
-                        type="number"
-                        min={1}
-                        step="any"
-                        value={item.quantidade}
-                        onChange={(e) => updateItem(idx, 'quantidade', e.target.value)}
-                        className="h-8 text-xs px-2"
-                        disabled={isFaturada}
-                      />
-                    </div>
-                    <div className="col-span-4 sm:col-span-2 space-y-1">
-                      <Label className="text-[11px]">V. Unit (R$)</Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={item.valor_unitario}
-                        onChange={(e) => updateItem(idx, 'valor_unitario', e.target.value)}
-                        className="h-8 text-xs px-2"
-                        disabled={isFaturada}
-                      />
-                    </div>
-                    <div className="col-span-3 sm:col-span-2 space-y-1">
-                      <Label className="text-[11px]">NCM</Label>
-                      <Input
-                        value={item.ncm}
-                        onChange={(e) => updateItem(idx, 'ncm', e.target.value)}
-                        className="h-8 text-xs px-2"
-                        disabled={isFaturada}
-                      />
-                    </div>
-                    <div className="col-span-2 sm:col-span-2 space-y-1">
-                      <Label className="text-[11px]">CFOP</Label>
-                      <Input
-                        value={item.cfop}
-                        onChange={(e) => updateItem(idx, 'cfop', e.target.value)}
-                        className="h-8 text-xs px-2"
+                        value={item.dados_adicionais_item || ''}
+                        onChange={(e) => updateItem(idx, 'dados_adicionais_item', e.target.value)}
+                        placeholder="Ex: Material: Tactel | Medidas: 3x2m (6 m²) | Acabamento: Overloque, Ilhós"
+                        className="h-7 text-[11px]"
                         disabled={isFaturada}
                       />
                     </div>
@@ -468,3 +482,4 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
     </Dialog>
   );
 };
+
