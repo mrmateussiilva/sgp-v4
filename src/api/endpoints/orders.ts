@@ -387,6 +387,22 @@ export interface OmieNotaFiscalStatus {
     omie_configured?: boolean;
 }
 
+export interface OmieProduto {
+    codigo_produto: number;
+    codigo: string;
+    descricao: string;
+    ncm: string;
+    cfop: string;
+    unidade: string;
+}
+
+export interface OmieProdutosResponse {
+    omie_configured: boolean;
+    offline: boolean;
+    produtos: OmieProduto[];
+    erro?: string;
+}
+
 export interface OmieNotaFiscalPreview {
     nf: OmieNotaFiscalStatus;
     pedido_numero: string;
@@ -411,6 +427,8 @@ export interface OmieNotaFiscalPreview {
         ncm: string;
         cfop: string;
         dados_adicionais_item?: string;
+        tipo_producao?: string | null;
+        codigo_produto?: number | null;
     }>;
     valor_frete: number;
     dados_adicionais_nf: string;
@@ -1062,6 +1080,12 @@ export const ordersApi = {
     getOmieNfPreview: async (orderId: number): Promise<OmieNotaFiscalPreview> => {
         requireSessionToken();
         const response = await apiClient.get<OmieNotaFiscalPreview>(`/pedidos/${orderId}/omie-nf/preview`);
+        return response.data;
+    },
+
+    getOmieProdutos: async (): Promise<OmieProdutosResponse> => {
+        requireSessionToken();
+        const response = await apiClient.get<OmieProdutosResponse>('/pedidos/omie/produtos');
         return response.data;
     },
 

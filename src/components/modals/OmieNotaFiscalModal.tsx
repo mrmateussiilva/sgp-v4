@@ -22,8 +22,29 @@ import {
 } from 'lucide-react';
 import { OrderWithItems } from '@/types';
 import { api } from '@/services/api';
-import type { OmieNotaFiscalPreview, OmieNotaFiscalStatus } from '@/api/endpoints/orders';
+import type { OmieNotaFiscalPreview, OmieNotaFiscalStatus, OmieProduto } from '@/api/endpoints/orders';
 import { useToast } from '@/hooks/use-toast';
+
+const TIPO_OMIE_PREFIX: Record<string, string> = {
+  painel: 'p01',
+  totem: 't01',
+  lona: 'l01',
+  adesivo: 'a01',
+};
+
+function matchOmieProdutoForTipo(
+  tipoProducao: string | null | undefined,
+  produtos: OmieProduto[]
+): OmieProduto | undefined {
+  if (!tipoProducao || produtos.length === 0) return undefined;
+  const norm = tipoProducao.trim().toLowerCase();
+  const preferredCode = TIPO_OMIE_PREFIX[norm];
+  if (preferredCode) {
+    const byCode = produtos.find((p) => p.codigo.trim().toLowerCase() === preferredCode);
+    if (byCode) return byCode;
+  }
+  return produtos.find((p) => p.descricao.toLowerCase().includes(norm));
+}
 
 interface OmieNotaFiscalModalProps {
   isOpen: boolean;
@@ -59,18 +80,38 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
   const [dadosAdicionais, setDadosAdicionais] = useState('');
   const [faturarAgora, setFaturarAgora] = useState(false);
   const [camposFaltantes, setCamposFaltantes] = useState<string[]>([]);
+  const [omieProdutos, setOmieProdutos] = useState<OmieProduto[]>([]);
+  const [omieProdutosOffline, setOmieProdutosOffline] = useState(false);
 
   useEffect(() => {
     if (!isOpen || !order?.id) return;
     let active = true;
     setLoading(true);
-    api
-      .getOmieNfPreview(order.id)
-      .then((prev) => {
+    Promise.all([
+      api.getOmieNfPreview(order.id),
+      api.getOmieProdutos ? api.getOmieProdutos().catch(() => null) : Promise.resolve(null),
+    ])
+      .then(([prev, prodsRes]) => {
         if (!active) return;
+        const prods = prodsRes?.produtos || [];
+        setOmieProdutos(prods);
+        setOmieProdutosOffline(Boolean(prodsRes?.offline));
+
+        const enrichedItens = prev.itens.map((it) => {
+          if (it.codigo_produto) return it;
+          const matched = matchOmieProdutoForTipo(it.tipo_producao, prods);
+          if (!matched) return it;
+          return {
+            ...it,
+            codigo_produto: matched.codigo_produto,
+            ncm: matched.ncm || it.ncm,
+            cfop: matched.cfop || it.cfop,
+          };
+        });
+
         setNfStatus(prev.nf);
         setClienteFiscal(prev.cliente_fiscal);
-        setItens(prev.itens);
+        setItens(enrichedItens);
         setValorFrete(String(prev.valor_frete ?? 0));
         setDadosAdicionais(prev.dados_adicionais_nf || '');
         setFaturarAgora(Boolean(prev.auto_faturar_default));
@@ -168,6 +209,22 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
           return { ...it, [field]: Number.parseFloat(value.replace(',', '.')) || 0 };
         }
         return { ...it, [field]: value };
+      })
+    );
+  };
+
+  const handleSelectOmieProduto = (idx: number, codigoProdutoStr: string) => {
+    const cod = codigoProdutoStr ? Number(codigoProdutoStr) : null;
+    const prod = cod ? omieProdutos.find((p) => p.codigo_produto === cod) : undefined;
+    setItens((prev) =>
+      prev.map((it, i) => {
+        if (i !== idx) return it;
+        return {
+          ...it,
+          codigo_produto: cod,
+          ncm: prod?.ncm || it.ncm,
+          cfop: prod?.cfop || it.cfop,
+        };
       })
     );
   };
@@ -350,6 +407,34 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
               <div className="space-y-2">
                 {itens.map((item, idx) => (
                   <div key={idx} className="space-y-2 border-b pb-3 last:border-b-0 last:pb-0 text-xs">
+                    {omieProdutos.length > 0 && (
+                      <div className="space-y-1">
+                        <Label htmlFor={`omie-prod-${idx}`} className="text-[11px] text-muted-foreground">
+                          Produto cadastrado no Omie (ex: p01, t01)
+                        </Label>
+                        <select
+                          id={`omie-prod-${idx}`}
+                          aria-label={`Produto Omie item ${idx + 1}`}
+                          value={item.codigo_produto ?? ''}
+                          onChange={(e) => handleSelectOmieProduto(idx, e.target.value)}
+                          disabled={isFaturada}
+                          className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                        >
+                          <option value="">— Automático / Padrão (sem vínculo) —</option>
+                          {omieProdutos.map((p) => (
+                            <option key={p.codigo_produto} value={p.codigo_produto}>
+                              {p.codigo ? `${p.codigo} — ` : ''}{p.descricao}
+                              {p.ncm ? ` (NCM ${p.ncm})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    {omieProdutosOffline && omieProdutos.length === 0 && idx === 0 && (
+                      <p className="text-[11px] text-amber-700">
+                        Lista de produtos do Omie indisponível offline; usando NCM/CFOP configurados abaixo.
+                      </p>
+                    )}
                     <div className="grid grid-cols-12 gap-2 items-end">
                       <div className="col-span-12 sm:col-span-5 space-y-1">
                         <Label className="text-[11px]">Descrição</Label>

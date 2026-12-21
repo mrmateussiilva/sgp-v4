@@ -15,6 +15,7 @@ vi.mock('@/services/api', () => ({
     resendSgeConsumo: vi.fn(),
     getOmieNfStatus: vi.fn().mockResolvedValue({ pedido_id: 105, status: 'nao_emitida' }),
     getOmieNfPreview: vi.fn(),
+    getOmieProdutos: vi.fn().mockResolvedValue({ omie_configured: true, offline: false, produtos: [] }),
     emitirOmieNf: vi.fn(),
     consultarOmieNf: vi.fn(),
     getOrderByIdFresh: vi.fn(),
@@ -291,12 +292,21 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
         valor_unitario: 200,
         ncm: '49119900',
         cfop: '5102',
+        tipo_producao: 'painel',
         dados_adicionais_item: 'Material: Tactel | Medidas: 2x1m | Acabamento: Overloque',
       }],
       valor_frete: 20,
       dados_adicionais_nf: 'Pedido SGP #000109',
       auto_faturar_default: false,
       campos_faltantes: ['CPF/CNPJ do cliente'],
+    });
+    vi.mocked(api.getOmieProdutos).mockResolvedValueOnce({
+      omie_configured: true,
+      offline: false,
+      produtos: [
+        { codigo_produto: 1001, codigo: 'p01', descricao: 'Painel Sublimado', ncm: '49119900', cfop: '5102', unidade: 'UN' },
+        { codigo_produto: 1002, codigo: 't01', descricao: 'Totem', ncm: '39269090', cfop: '5102', unidade: 'UN' },
+      ],
     });
     vi.mocked(api.emitirOmieNf).mockResolvedValueOnce({
       pedido_id: 109,
@@ -310,6 +320,9 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
 
     expect(await screen.findByText(/campos obrigatórios faltantes/i)).toBeInTheDocument();
     expect(screen.getByText('R$ 220,00')).toBeInTheDocument();
+    const selectProd = screen.getByLabelText(/produto omie item 1/i) as HTMLSelectElement;
+    expect(selectProd.value).toBe('1001');
+    fireEvent.change(selectProd, { target: { value: '1002' } });
     const detalheInput = screen.getByDisplayValue(/Material: Tactel/i);
     fireEvent.change(detalheInput, { target: { value: 'Material: Tactel | Acabamento: Overloque + Ilhós' } });
 
@@ -323,6 +336,8 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
           cliente_fiscal: expect.objectContaining({ cpf_cnpj: '12345678900' }),
           itens: [
             expect.objectContaining({
+              codigo_produto: 1002,
+              ncm: '39269090',
               dados_adicionais_item: expect.stringMatching(/Material: Tactel \| Acabamento: Overloque \+ Ilhós/i),
             }),
           ],

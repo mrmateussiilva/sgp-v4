@@ -54,6 +54,7 @@ export const api = {
   resendSgeConsumo: ordersApi.resendSgeConsumo,
   getOmieNfStatus: ordersApi.getOmieNfStatus,
   getOmieNfPreview: ordersApi.getOmieNfPreview,
+  getOmieProdutos: ordersApi.getOmieProdutos,
   emitirOmieNf: ordersApi.emitirOmieNf,
   consultarOmieNf: ordersApi.consultarOmieNf,
   getOrderFicha: ordersApi.getOrderFicha,
