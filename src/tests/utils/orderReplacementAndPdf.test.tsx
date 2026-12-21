@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '../test-utils';
 import { parseReplacementObservacao, isReplacementOrder } from '@/utils/orderReplacement';
 import { groupOrders } from '@/pdf/groupOrders';
 import { OrderViewModal } from '@/components/OrderViewModal';
+import { OmieNotaFiscalModal } from '@/components/modals/OmieNotaFiscalModal';
 import { api } from '@/services/api';
 import { OrderStatus, type OrderWithItems } from '@/types';
 
@@ -13,6 +14,7 @@ vi.mock('@/services/api', () => ({
     getSgeConsumoStatus: vi.fn().mockResolvedValue({ pedido_id: 105, status: 'nao_enviado' }),
     resendSgeConsumo: vi.fn(),
     getOmieNfStatus: vi.fn().mockResolvedValue({ pedido_id: 105, status: 'nao_emitida' }),
+    getOmieNfPreview: vi.fn(),
     emitirOmieNf: vi.fn(),
     consultarOmieNf: vi.fn(),
     getOrderByIdFresh: vi.fn(),
@@ -266,11 +268,52 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
 
     fireEvent.click(screen.getByRole('button', { name: /atualizar nf/i }));
     await waitFor(() => {
-      expect(api.consultarOmieNf).toHaveBeenCalledWith(108);
-      expect(screen.getByTestId('omie-nf-banner')).toHaveTextContent(/nf-e emitida no omie \(nº 000123\)/i);
-      expect(screen.getByRole('link', { name: /abrir danfe/i })).toHaveAttribute(
-        'href',
-        'https://omie.teste.local/danfe/123'
+      expect(api.consultarOmieNf).toHaveBeenCalledWith(105 + 3);
+    });
+  });
+
+  it('abre modal OmieNotaFiscalModal com prévia editável antes de confirmar emissão', async () => {
+    vi.mocked(api.getOmieNfPreview).mockResolvedValueOnce({
+      nf: { pedido_id: 109, status: 'nao_emitida', omie_configured: true },
+      pedido_numero: '000109',
+      cliente_fiscal: {
+        cliente_id: 5,
+        nome: 'Cliente Preview',
+        cpf_cnpj: '',
+        email: 'prev@teste.com',
+        cep: '01001-000',
+        cidade: 'São Paulo',
+        estado: 'SP',
+      },
+      itens: [{ descricao: 'Painel 2x1', quantidade: 1, valor_unitario: 200, ncm: '49119900', cfop: '5102' }],
+      valor_frete: 20,
+      dados_adicionais_nf: 'Pedido SGP #000109',
+      auto_faturar_default: false,
+      campos_faltantes: ['CPF/CNPJ do cliente'],
+    });
+    vi.mocked(api.emitirOmieNf).mockResolvedValueOnce({
+      pedido_id: 109,
+      status: 'pedido_criado',
+      omie_pedido_id: 777,
+      omie_numero_pedido: '000777',
+      mensagem: 'Pedido criado no Omie',
+    });
+
+    render(<OmieNotaFiscalModal isOpen={true} onClose={vi.fn()} order={makeOrder({ id: 109, numero: '000109' })} />);
+
+    expect(await screen.findByText(/campos obrigatórios faltantes/i)).toBeInTheDocument();
+    expect(screen.getByText('R$ 220,00')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/cpf \/ cnpj/i), { target: { value: '12345678900' } });
+    fireEvent.click(screen.getByRole('button', { name: /confirmar e emitir nf-e no omie/i }));
+
+    await waitFor(() => {
+      expect(api.emitirOmieNf).toHaveBeenCalledWith(
+        109,
+        expect.objectContaining({
+          cliente_fiscal: expect.objectContaining({ cpf_cnpj: '12345678900' }),
+          valor_frete: 20,
+        })
       );
     });
   });

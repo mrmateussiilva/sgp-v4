@@ -387,6 +387,44 @@ export interface OmieNotaFiscalStatus {
     omie_configured?: boolean;
 }
 
+export interface OmieNotaFiscalPreview {
+    nf: OmieNotaFiscalStatus;
+    pedido_numero: string;
+    cliente_fiscal: {
+        cliente_id?: number | null;
+        nome: string;
+        cpf_cnpj?: string | null;
+        email?: string | null;
+        cep?: string | null;
+        cidade?: string | null;
+        estado?: string | null;
+        endereco?: string | null;
+        numero?: string | null;
+        bairro?: string | null;
+        inscricao_estadual?: string | null;
+        telefone?: string | null;
+    };
+    itens: Array<{
+        descricao: string;
+        quantidade: number;
+        valor_unitario: number;
+        ncm: string;
+        cfop: string;
+    }>;
+    valor_frete: number;
+    dados_adicionais_nf: string;
+    auto_faturar_default: boolean;
+    campos_faltantes: string[];
+}
+
+export interface OmieEmitirNfPayload {
+    faturar?: boolean;
+    cliente_fiscal?: OmieNotaFiscalPreview['cliente_fiscal'];
+    itens?: OmieNotaFiscalPreview['itens'];
+    valor_frete?: number;
+    dados_adicionais_nf?: string;
+}
+
 export const ordersApi = {
     getOrders: async (filters?: GetOrdersFilters): Promise<OrderWithItems[]> => {
         requireSessionToken();
@@ -1020,12 +1058,24 @@ export const ordersApi = {
         return response.data;
     },
 
-    emitirOmieNf: async (orderId: number, faturar?: boolean): Promise<OmieNotaFiscalStatus> => {
+    getOmieNfPreview: async (orderId: number): Promise<OmieNotaFiscalPreview> => {
         requireSessionToken();
+        const response = await apiClient.get<OmieNotaFiscalPreview>(`/pedidos/${orderId}/omie-nf/preview`);
+        return response.data;
+    },
+
+    emitirOmieNf: async (
+        orderId: number,
+        payloadOrFaturar?: boolean | OmieEmitirNfPayload
+    ): Promise<OmieNotaFiscalStatus> => {
+        requireSessionToken();
+        const body =
+            typeof payloadOrFaturar === 'boolean'
+                ? { faturar: payloadOrFaturar }
+                : payloadOrFaturar;
         const response = await apiClient.post<OmieNotaFiscalStatus>(
             `/pedidos/${orderId}/omie-nf`,
-            undefined,
-            { params: faturar !== undefined ? { faturar } : undefined }
+            body
         );
         return response.data;
     },

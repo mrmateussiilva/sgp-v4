@@ -52,6 +52,7 @@ import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 import { SmoothTableWrapper } from './SmoothTableWrapper';
 import { buildStatusUpdatePayload } from '@/utils/orderStatusUtils';
 import { OrderTableRow } from './OrderTableRow';
+import { OmieNotaFiscalModal } from './modals/OmieNotaFiscalModal';
 
 import { OrderProductionPipeline } from './OrderProductionPipeline';
 // import { OrderContextPanel } from './OrderContextPanel'; // Painel lateral desabilitado
@@ -923,8 +924,14 @@ export default function OrderList() {
     openDuplicateModal(order);
   };
 
+  const [omieNfOrder, setOmieNfOrder] = useState<OrderWithItems | null>(null);
+
   const handleCreateReplacementClick = (order: OrderWithItems) => {
     openReplacementModal(order);
+  };
+
+  const handleEmitirNfClick = (order: OrderWithItems) => {
+    setOmieNfOrder(order);
   };
 
   // Função para lidar com ordenação
@@ -3243,6 +3250,7 @@ export default function OrderList() {
                                   handleEdit={handleEdit}
                                   handleDuplicateClick={handleDuplicateClick}
                                   handleCreateReplacementClick={handleCreateReplacementClick}
+                                  handleEmitirNfClick={handleEmitirNfClick}
                                   handleDeleteClick={handleDeleteClick}
                                   handleStatusClick={handleStatusClick}
                                   setSelectedOrder={setSelectedOrder}
@@ -3398,6 +3406,11 @@ export default function OrderList() {
 
         {/* Modals unificados via store */}
         <OrderModalsProvider />
+        <OmieNotaFiscalModal
+          isOpen={Boolean(omieNfOrder)}
+          onClose={() => setOmieNfOrder(null)}
+          order={omieNfOrder}
+        />
 
         {/* Painel Lateral de Contexto - DESABILITADO */}
         {/* 

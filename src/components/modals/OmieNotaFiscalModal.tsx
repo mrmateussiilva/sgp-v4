@@ -1,0 +1,470 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Badge } from '@/components/ui/badge';
+import { Textarea } from '@/components/ui/textarea';
+import {
+  AlertTriangle,
+  ExternalLink,
+  FileText,
+  Loader2,
+  RefreshCw,
+} from 'lucide-react';
+import { OrderWithItems } from '@/types';
+import { api } from '@/services/api';
+import type { OmieNotaFiscalPreview, OmieNotaFiscalStatus } from '@/api/endpoints/orders';
+import { useToast } from '@/hooks/use-toast';
+
+interface OmieNotaFiscalModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  order: OrderWithItems | null;
+}
+
+export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
+  isOpen,
+  onClose,
+  order,
+}) => {
+  const { toast } = useToast();
+  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [consulting, setConsulting] = useState(false);
+  const [nfStatus, setNfStatus] = useState<OmieNotaFiscalStatus | null>(null);
+  const [clienteFiscal, setClienteFiscal] = useState<OmieNotaFiscalPreview['cliente_fiscal']>({
+    nome: '',
+    cpf_cnpj: '',
+    email: '',
+    cep: '',
+    cidade: '',
+    estado: '',
+    endereco: '',
+    numero: '',
+    bairro: '',
+    inscricao_estadual: '',
+    telefone: '',
+  });
+  const [itens, setItens] = useState<OmieNotaFiscalPreview['itens']>([]);
+  const [valorFrete, setValorFrete] = useState('0');
+  const [dadosAdicionais, setDadosAdicionais] = useState('');
+  const [faturarAgora, setFaturarAgora] = useState(false);
+  const [camposFaltantes, setCamposFaltantes] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!isOpen || !order?.id) return;
+    let active = true;
+    setLoading(true);
+    api
+      .getOmieNfPreview(order.id)
+      .then((prev) => {
+        if (!active) return;
+        setNfStatus(prev.nf);
+        setClienteFiscal(prev.cliente_fiscal);
+        setItens(prev.itens);
+        setValorFrete(String(prev.valor_frete ?? 0));
+        setDadosAdicionais(prev.dados_adicionais_nf || '');
+        setFaturarAgora(Boolean(prev.auto_faturar_default));
+        setCamposFaltantes(prev.campos_faltantes || []);
+      })
+      .catch(() => {
+        if (!active) return;
+        toast({
+          title: 'Erro ao carregar prévia da NF-e',
+          description: 'Não foi possível buscar os dados fiscais do pedido.',
+          variant: 'destructive',
+        });
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, order?.id, toast]);
+
+  const subtotalItens = useMemo(
+    () =>
+      itens.reduce(
+        (acc, it) => acc + Number(it.quantidade || 0) * Number(it.valor_unitario || 0),
+        0
+      ),
+    [itens]
+  );
+  const freteNum = Math.max(0, Number.parseFloat(valorFrete.replace(',', '.')) || 0);
+  const totalNota = subtotalItens + freteNum;
+
+  const handleEmitir = async () => {
+    if (!order?.id || submitting) return;
+    setSubmitting(true);
+    try {
+      const updated = await api.emitirOmieNf(order.id, {
+        faturar: faturarAgora,
+        cliente_fiscal: clienteFiscal,
+        itens,
+        valor_frete: freteNum,
+        dados_adicionais_nf: dadosAdicionais,
+      });
+      setNfStatus(updated);
+      setCamposFaltantes([]);
+      toast({
+        title: updated.status === 'faturada' ? 'NF-e emitida no Omie' : 'Pedido enviado ao Omie',
+        description: updated.mensagem || 'Nota Fiscal processada com sucesso.',
+      });
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      toast({
+        title: 'Não foi possível emitir NF no Omie',
+        description: typeof detail === 'string' ? detail : 'Verifique os dados fiscais e credenciais do Omie.',
+        variant: 'destructive',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConsultar = async () => {
+    if (!order?.id || consulting) return;
+    setConsulting(true);
+    try {
+      const updated = await api.consultarOmieNf(order.id);
+      setNfStatus(updated);
+      toast({
+        title: 'Status da NF atualizado',
+        description: updated.mensagem || 'Consulta ao Omie concluída.',
+      });
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      toast({
+        title: 'Falha ao consultar Omie',
+        description: typeof detail === 'string' ? detail : 'Não foi possível consultar a NF agora.',
+        variant: 'destructive',
+      });
+    } finally {
+      setConsulting(false);
+    }
+  };
+
+  const updateItem = (idx: number, field: keyof OmieNotaFiscalPreview['itens'][number], value: string) => {
+    setItens((prev) =>
+      prev.map((it, i) => {
+        if (i !== idx) return it;
+        if (field === 'quantidade' || field === 'valor_unitario') {
+          return { ...it, [field]: Number.parseFloat(value.replace(',', '.')) || 0 };
+        }
+        return { ...it, [field]: value };
+      })
+    );
+  };
+
+  const isFaturada = nfStatus?.status === 'faturada';
+
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => !open && !submitting && onClose()}>
+      <DialogContent className="sm:max-w-[780px] w-[calc(100vw-2rem)] max-h-[90vh] flex flex-col overflow-hidden">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <FileText className="h-5 w-5 text-primary" />
+            Emitir Nota Fiscal (Omie) — Pedido #{order?.numero || order?.id}
+          </DialogTitle>
+          <DialogDescription>
+            Revise ou edite os dados fiscais, itens e valores antes de enviar ao Omie.
+          </DialogDescription>
+        </DialogHeader>
+
+        {loading ? (
+          <div className="py-12 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Carregando prévia da nota...
+          </div>
+        ) : (
+          <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+            {/* Status atual */}
+            {nfStatus && nfStatus.status !== 'nao_emitida' && (
+              <div
+                className={`rounded-lg border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                  isFaturada
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                    : 'border-amber-300 bg-amber-50 text-amber-900'
+                }`}
+              >
+                <div>
+                  <span className="font-semibold">
+                    {isFaturada
+                      ? `NF-e Emitida${nfStatus.numero_nf ? ` Nº ${nfStatus.numero_nf}` : ''}`
+                      : `Status: ${nfStatus.status}`}
+                  </span>
+                  {nfStatus.mensagem && <p className="mt-0.5">{nfStatus.mensagem}</p>}
+                  {nfStatus.chave_nfe && (
+                    <p className="font-mono text-[10px] mt-0.5">Chave: {nfStatus.chave_nfe}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {nfStatus.link_danfe && (
+                    <Button type="button" size="sm" variant="outline" asChild className="h-7 text-xs">
+                      <a href={nfStatus.link_danfe} target="_blank" rel="noopener noreferrer">
+                        <ExternalLink className="h-3 w-3 mr-1" />
+                        Abrir DANFE
+                      </a>
+                    </Button>
+                  )}
+                  {nfStatus.status === 'pedido_criado' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={consulting}
+                      onClick={() => void handleConsultar()}
+                      className="h-7 text-xs"
+                    >
+                      <RefreshCw className={`h-3 w-3 mr-1 ${consulting ? 'animate-spin' : ''}`} />
+                      Atualizar NF
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {camposFaltantes.length > 0 && !isFaturada && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                <span>Campos obrigatórios faltantes: {camposFaltantes.join(', ')}. Preencha abaixo antes de emitir.</span>
+              </div>
+            )}
+
+            {/* Dados Fiscais do Destinatário */}
+            <div className="rounded-lg border p-3 space-y-3">
+              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Destinatário (Cliente)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="omie-cli-nome" className="text-xs">Razão Social / Nome</Label>
+                  <Input
+                    id="omie-cli-nome"
+                    value={clienteFiscal.nome}
+                    disabled
+                    className="h-8 text-xs bg-muted/40"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="omie-cli-doc" className="text-xs">CPF / CNPJ *</Label>
+                  <Input
+                    id="omie-cli-doc"
+                    value={clienteFiscal.cpf_cnpj || ''}
+                    onChange={(e) => setClienteFiscal((p) => ({ ...p, cpf_cnpj: e.target.value }))}
+                    placeholder="00.000.000/0001-00"
+                    className="h-8 text-xs"
+                    disabled={isFaturada}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="omie-cli-email" className="text-xs">E-mail (NF-e)</Label>
+                  <Input
+                    id="omie-cli-email"
+                    value={clienteFiscal.email || ''}
+                    onChange={(e) => setClienteFiscal((p) => ({ ...p, email: e.target.value }))}
+                    placeholder="fiscal@cliente.com"
+                    className="h-8 text-xs"
+                    disabled={isFaturada}
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+                <div className="space-y-1">
+                  <Label htmlFor="omie-cli-cep" className="text-xs">CEP *</Label>
+                  <Input
+                    id="omie-cli-cep"
+                    value={clienteFiscal.cep || ''}
+                    onChange={(e) => setClienteFiscal((p) => ({ ...p, cep: e.target.value }))}
+                    className="h-8 text-xs"
+                    disabled={isFaturada}
+                  />
+                </div>
+                <div className="col-span-2 space-y-1">
+                  <Label htmlFor="omie-cli-end" className="text-xs">Endereço</Label>
+                  <Input
+                    id="omie-cli-end"
+                    value={clienteFiscal.endereco || ''}
+                    onChange={(e) => setClienteFiscal((p) => ({ ...p, endereco: e.target.value }))}
+                    className="h-8 text-xs"
+                    disabled={isFaturada}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="omie-cli-num" className="text-xs">Número</Label>
+                  <Input
+                    id="omie-cli-num"
+                    value={clienteFiscal.numero || ''}
+                    onChange={(e) => setClienteFiscal((p) => ({ ...p, numero: e.target.value }))}
+                    className="h-8 text-xs"
+                    disabled={isFaturada}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="omie-cli-cidade" className="text-xs">Cidade *</Label>
+                  <Input
+                    id="omie-cli-cidade"
+                    value={clienteFiscal.cidade || ''}
+                    onChange={(e) => setClienteFiscal((p) => ({ ...p, cidade: e.target.value }))}
+                    className="h-8 text-xs"
+                    disabled={isFaturada}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="omie-cli-uf" className="text-xs">UF *</Label>
+                  <Input
+                    id="omie-cli-uf"
+                    maxLength={2}
+                    value={clienteFiscal.estado || ''}
+                    onChange={(e) => setClienteFiscal((p) => ({ ...p, estado: e.target.value.toUpperCase() }))}
+                    className="h-8 text-xs uppercase"
+                    disabled={isFaturada}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Itens da Nota */}
+            <div className="rounded-lg border p-3 space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Itens da Nota ({itens.length})
+              </div>
+              <div className="space-y-2">
+                {itens.map((item, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-end text-xs border-b pb-2 last:border-b-0 last:pb-0">
+                    <div className="col-span-12 sm:col-span-5 space-y-1">
+                      <Label className="text-[11px]">Descrição</Label>
+                      <Input
+                        value={item.descricao}
+                        onChange={(e) => updateItem(idx, 'descricao', e.target.value)}
+                        className="h-8 text-xs"
+                        disabled={isFaturada}
+                      />
+                    </div>
+                    <div className="col-span-3 sm:col-span-1 space-y-1">
+                      <Label className="text-[11px]">Qtd</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        step="any"
+                        value={item.quantidade}
+                        onChange={(e) => updateItem(idx, 'quantidade', e.target.value)}
+                        className="h-8 text-xs px-2"
+                        disabled={isFaturada}
+                      />
+                    </div>
+                    <div className="col-span-4 sm:col-span-2 space-y-1">
+                      <Label className="text-[11px]">V. Unit (R$)</Label>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        value={item.valor_unitario}
+                        onChange={(e) => updateItem(idx, 'valor_unitario', e.target.value)}
+                        className="h-8 text-xs px-2"
+                        disabled={isFaturada}
+                      />
+                    </div>
+                    <div className="col-span-3 sm:col-span-2 space-y-1">
+                      <Label className="text-[11px]">NCM</Label>
+                      <Input
+                        value={item.ncm}
+                        onChange={(e) => updateItem(idx, 'ncm', e.target.value)}
+                        className="h-8 text-xs px-2"
+                        disabled={isFaturada}
+                      />
+                    </div>
+                    <div className="col-span-2 sm:col-span-2 space-y-1">
+                      <Label className="text-[11px]">CFOP</Label>
+                      <Input
+                        value={item.cfop}
+                        onChange={(e) => updateItem(idx, 'cfop', e.target.value)}
+                        className="h-8 text-xs px-2"
+                        disabled={isFaturada}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Frete, Observações e Resumo */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2 space-y-2">
+                <Label htmlFor="omie-obs" className="text-xs">Dados adicionais na NF-e</Label>
+                <Textarea
+                  id="omie-obs"
+                  rows={2}
+                  value={dadosAdicionais}
+                  onChange={(e) => setDadosAdicionais(e.target.value)}
+                  className="text-xs"
+                  disabled={isFaturada}
+                />
+                {!isFaturada && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <Checkbox
+                      id="omie-faturar-agora"
+                      checked={faturarAgora}
+                      onCheckedChange={(c) => setFaturarAgora(Boolean(c))}
+                    />
+                    <label htmlFor="omie-faturar-agora" className="text-xs cursor-pointer">
+                      Faturar NF-e automaticamente após criar no Omie
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-lg border p-3 bg-muted/20 space-y-2 text-xs">
+                <div className="font-semibold">Resumo da Nota</div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Subtotal itens:</span>
+                  <span>R$ {subtotalItens.toFixed(2).replace('.', ',')}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="omie-frete" className="text-xs text-muted-foreground">Frete (R$):</Label>
+                  <Input
+                    id="omie-frete"
+                    value={valorFrete}
+                    onChange={(e) => setValorFrete(e.target.value)}
+                    className="w-24 h-7 text-xs text-right"
+                    disabled={isFaturada}
+                  />
+                </div>
+                <div className="pt-2 border-t flex justify-between font-bold text-sm">
+                  <span>Total NF-e:</span>
+                  <Badge variant="default" className="text-xs">
+                    R$ {totalNota.toFixed(2).replace('.', ',')}
+                  </Badge>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
+            Fechar
+          </Button>
+          {!isFaturada && (
+            <Button type="button" onClick={() => void handleEmitir()} disabled={loading || submitting}>
+              {submitting
+                ? 'Enviando ao Omie...'
+                : nfStatus?.status === 'pedido_criado'
+                  ? 'Confirmar e Faturar NF-e no Omie'
+                  : 'Confirmar e Emitir NF-e no Omie'}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};

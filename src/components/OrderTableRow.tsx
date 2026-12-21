@@ -28,6 +28,7 @@ import {
   FileText,
   Printer,
   MoreHorizontal,
+  Receipt,
 } from 'lucide-react';
 
 interface OrderTableRowProps {
@@ -49,6 +50,7 @@ interface OrderTableRowProps {
   handleEdit: (order: OrderWithItems) => void;
   handleDuplicateClick: (order: OrderWithItems) => void;
   handleCreateReplacementClick: (order: OrderWithItems) => void;
+  handleEmitirNfClick?: (order: OrderWithItems) => void;
   handleDeleteClick: (orderId: number) => void;
   handleStatusClick: (pedidoId: number, campo: string, valorAtual: boolean, nomeSetor: string) => void;
   handleQuickShare?: (order: OrderWithItems) => void;
@@ -77,6 +79,7 @@ const OrderTableRowComponent = (props: OrderTableRowProps) => {
     handleEdit,
     handleDuplicateClick,
     handleCreateReplacementClick,
+    handleEmitirNfClick,
     handleDeleteClick,
     handleStatusClick,
 
@@ -619,6 +622,28 @@ const OrderTableRowComponent = (props: OrderTableRowProps) => {
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
+
+          {handleEmitirNfClick && (
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    onClick={() => handleEmitirNfClick(order)}
+                    className="h-8 w-8 rounded-lg text-slate-700 dark:text-slate-300 transition-all duration-200 hover:bg-emerald-500/10 hover:text-emerald-600 dark:hover:text-emerald-400 active:scale-95"
+                    aria-label={`Emitir NF-e do pedido ${order.numero || order.id}`}
+                    title="Emitir NF-e (Omie)"
+                  >
+                    <Receipt className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <p>Emitir NF-e (Omie)</p>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
