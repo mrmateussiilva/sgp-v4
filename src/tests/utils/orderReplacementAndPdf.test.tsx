@@ -16,6 +16,7 @@ vi.mock('@/services/api', () => ({
     getOmieNfStatus: vi.fn().mockResolvedValue({ pedido_id: 105, status: 'nao_emitida' }),
     getOmieNfPreview: vi.fn(),
     getOmieProdutos: vi.fn().mockResolvedValue({ omie_configured: true, offline: false, produtos: [] }),
+    buscarClientesOmie: vi.fn().mockResolvedValue({ omie_configured: true, offline: false, clientes: [] }),
     emitirOmieNf: vi.fn(),
     consultarOmieNf: vi.fn(),
     getOrderByIdFresh: vi.fn(),
@@ -308,6 +309,21 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
         { codigo_produto: 1002, codigo: 't01', descricao: 'Totem', ncm: '39269090', cfop: '5102', unidade: 'UN' },
       ],
     });
+    vi.mocked(api.buscarClientesOmie).mockResolvedValueOnce({
+      omie_configured: true,
+      offline: false,
+      clientes: [
+        {
+          codigo_cliente_omie: 9001,
+          nome: 'Cliente Preview Omie',
+          cpf_cnpj: '12345678900',
+          email: 'omie@teste.com',
+          cep: '01001000',
+          cidade: 'São Paulo',
+          estado: 'SP',
+        },
+      ],
+    });
     vi.mocked(api.emitirOmieNf).mockResolvedValueOnce({
       pedido_id: 109,
       status: 'pedido_criado',
@@ -326,7 +342,8 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
     const detalheInput = screen.getByDisplayValue(/Material: Tactel/i);
     fireEvent.change(detalheInput, { target: { value: 'Material: Tactel | Acabamento: Overloque + Ilhós' } });
 
-    fireEvent.change(screen.getByLabelText(/cpf \/ cnpj/i), { target: { value: '12345678900' } });
+    fireEvent.click(screen.getByRole('button', { name: /buscar cliente no omie/i }));
+    fireEvent.click(await screen.findByText('Cliente Preview Omie'));
     fireEvent.click(screen.getByRole('button', { name: /confirmar e emitir nf-e no omie/i }));
 
     await waitFor(() => {

@@ -19,10 +19,12 @@ import {
   FileText,
   Loader2,
   RefreshCw,
+  Search,
 } from 'lucide-react';
 import { OrderWithItems } from '@/types';
 import { api } from '@/services/api';
 import type { OmieNotaFiscalPreview, OmieNotaFiscalStatus, OmieProduto } from '@/api/endpoints/orders';
+import type { OmieClienteResumo } from '@/api/endpoints/customers';
 import { useToast } from '@/hooks/use-toast';
 
 const TIPO_OMIE_PREFIX: Record<string, string> = {
@@ -84,6 +86,10 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
   const [camposFaltantes, setCamposFaltantes] = useState<string[]>([]);
   const [omieProdutos, setOmieProdutos] = useState<OmieProduto[]>([]);
   const [omieProdutosOffline, setOmieProdutosOffline] = useState(false);
+  const [showOmieCliSearch, setShowOmieCliSearch] = useState(false);
+  const [omieCliQuery, setOmieCliQuery] = useState('');
+  const [omieCliLoading, setOmieCliLoading] = useState(false);
+  const [omieCliResults, setOmieCliResults] = useState<OmieClienteResumo[]>([]);
 
   useEffect(() => {
     if (!isOpen || !order?.id) return;
@@ -233,6 +239,48 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
     );
   };
 
+  const handleBuscarClienteOmie = async (queryText?: string) => {
+    const q = (queryText ?? omieCliQuery).trim();
+    setOmieCliLoading(true);
+    try {
+      const res = await api.buscarClientesOmie(q);
+      setOmieCliResults(res.clientes || []);
+      if (res.offline) {
+        toast({
+          title: 'Omie offline',
+          description: 'Não foi possível buscar clientes no Omie agora.',
+          variant: 'destructive',
+        });
+      }
+    } catch {
+      setOmieCliResults([]);
+    } finally {
+      setOmieCliLoading(false);
+    }
+  };
+
+  const handleApplyOmieCliente = (cli: OmieClienteResumo) => {
+    setClienteFiscal((prev) => ({
+      ...prev,
+      cpf_cnpj: cli.cpf_cnpj || prev.cpf_cnpj,
+      email: cli.email || prev.email,
+      cep: cli.cep || prev.cep,
+      cidade: cli.cidade || prev.cidade,
+      estado: cli.estado || prev.estado,
+      endereco: cli.endereco || prev.endereco,
+      numero: cli.numero || prev.numero,
+      bairro: cli.bairro || prev.bairro,
+      inscricao_estadual: cli.inscricao_estadual || prev.inscricao_estadual,
+      telefone: cli.telefone || prev.telefone,
+    }));
+    setCamposFaltantes([]);
+    setShowOmieCliSearch(false);
+    toast({
+      title: 'Dados fiscais preenchidos do Omie',
+      description: `${cli.nome}${cli.cpf_cnpj ? ` (${cli.cpf_cnpj})` : ''} aplicado ao destinatário.`,
+    });
+  };
+
   const isFaturada = nfStatus?.status === 'faturada';
 
   return (
@@ -320,9 +368,76 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
 
             {/* Dados Fiscais do Destinatário */}
             <div className="rounded-lg border p-3 space-y-3">
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Destinatário (Cliente)
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Destinatário (Cliente)
+                </div>
+                {!isFaturada && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs"
+                    onClick={() => {
+                      const next = !showOmieCliSearch;
+                      setShowOmieCliSearch(next);
+                      if (next && omieCliResults.length === 0) {
+                        const initialQ = clienteFiscal.nome || '';
+                        setOmieCliQuery(initialQ);
+                        void handleBuscarClienteOmie(initialQ);
+                      }
+                    }}
+                  >
+                    <Search className="h-3 w-3 mr-1" />
+                    Buscar cliente no Omie
+                  </Button>
+                )}
               </div>
+              {showOmieCliSearch && !isFaturada && (
+                <div className="rounded-md border bg-muted/20 p-2 space-y-2">
+                  <div className="flex gap-2">
+                    <Input
+                      value={omieCliQuery}
+                      onChange={(e) => setOmieCliQuery(e.target.value)}
+                      placeholder="Buscar no Omie por nome ou CPF/CNPJ..."
+                      className="h-7 text-xs"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={omieCliLoading}
+                      onClick={() => void handleBuscarClienteOmie()}
+                      className="h-7 text-xs shrink-0"
+                    >
+                      {omieCliLoading ? 'Buscando...' : 'Buscar'}
+                    </Button>
+                  </div>
+                  {omieCliResults.length > 0 ? (
+                    <div className="max-h-32 overflow-y-auto divide-y rounded border bg-background">
+                      {omieCliResults.map((c, i) => (
+                        <button
+                          key={`${c.codigo_cliente_omie ?? i}`}
+                          type="button"
+                          onClick={() => handleApplyOmieCliente(c)}
+                          className="w-full text-left px-2 py-1.5 text-xs hover:bg-muted/60 flex items-center justify-between gap-2"
+                        >
+                          <span className="font-medium truncate">{c.nome}</span>
+                          <span className="text-[11px] text-muted-foreground shrink-0">
+                            {c.cpf_cnpj || 'Sem CPF/CNPJ'} {c.cidade ? `• ${c.cidade}/${c.estado}` : ''}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    !omieCliLoading && (
+                      <p className="text-[11px] text-muted-foreground">
+                        Nenhum cliente encontrado no Omie para essa busca.
+                      </p>
+                    )
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <Label htmlFor="omie-cli-nome" className="text-xs">Razão Social / Nome</Label>

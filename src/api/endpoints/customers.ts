@@ -51,6 +51,30 @@ const buildBulkImportError = (index: number, item: BulkClienteImportItem, error:
     };
 };
 
+export interface OmieClienteResumo {
+    codigo_cliente_omie?: number | null;
+    nome: string;
+    nome_fantasia?: string;
+    cpf_cnpj?: string;
+    email?: string | null;
+    cep?: string;
+    cidade?: string;
+    estado?: string;
+    endereco?: string | null;
+    numero?: string | null;
+    bairro?: string | null;
+    inscricao_estadual?: string | null;
+    telefone?: string;
+}
+
+export interface OmieSyncClientesResult {
+    ok: boolean;
+    total_omie: number;
+    criados: number;
+    atualizados: number;
+    ignorados: number;
+}
+
 export const customersApi = {
     getClientes: async (forceRefresh = false): Promise<Cliente[]> => {
         requireSessionToken();
@@ -115,5 +139,21 @@ export const customersApi = {
 
         clearClientesCache();
         return { imported, errors };
+    },
+
+    sincronizarClientesOmie: async (): Promise<OmieSyncClientesResult> => {
+        requireSessionToken();
+        const response = await apiClient.post<OmieSyncClientesResult>('/clientes/sincronizar-omie');
+        clearClientesCache();
+        return response.data;
+    },
+
+    buscarClientesOmie: async (q: string): Promise<{ omie_configured: boolean; offline: boolean; clientes: OmieClienteResumo[]; erro?: string }> => {
+        requireSessionToken();
+        const response = await apiClient.get<{ omie_configured: boolean; offline: boolean; clientes: OmieClienteResumo[]; erro?: string }>(
+            '/clientes/omie/buscar',
+            { params: { q } }
+        );
+        return response.data;
     },
 };

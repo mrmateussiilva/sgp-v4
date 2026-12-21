@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, ChangeEvent } from 'react';
-import { Plus, Search, Pencil, Trash2, Eye, Upload, Users, ShoppingBag } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, Eye, Upload, Users, ShoppingBag, RefreshCw } from 'lucide-react';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { api } from '../services/api';
 import { usePageCacheStore } from '../store/pageCacheStore';
@@ -43,6 +43,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 export default function Clientes() {
   const { toast } = useToast();
+  const [syncingOmie, setSyncingOmie] = useState(false);
   
   const clientesCache = usePageCacheStore((state) => state.clientesCache);
   const setClientesCache = usePageCacheStore((state) => state.setClientesCache);
@@ -574,6 +575,36 @@ export default function Clientes() {
           <p className="text-muted-foreground">Gerencie os clientes do sistema</p>
         </div>
         <div className="flex flex-col sm:flex-row gap-2">
+          <Button
+            variant="outline"
+            onClick={async () => {
+              if (syncingOmie) return;
+              setSyncingOmie(true);
+              try {
+                const res = await api.sincronizarClientesOmie();
+                await carregarClientes(true);
+                toast({
+                  title: 'Clientes sincronizados com o Omie',
+                  description: `${res.atualizados} atualizado(s) com CPF/CNPJ/endereço e ${res.criados} importado(s) (${res.total_omie} no Omie).`,
+                });
+              } catch (err: unknown) {
+                const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+                toast({
+                  title: 'Não foi possível sincronizar com o Omie',
+                  description: typeof detail === 'string' ? detail : 'Verifique sua conexão e as credenciais do Omie.',
+                  variant: 'destructive',
+                });
+              } finally {
+                setSyncingOmie(false);
+              }
+            }}
+            disabled={syncingOmie}
+            aria-label="Sincronizar com Omie"
+            className="gap-2"
+          >
+            <RefreshCw className={cn('h-4 w-4', syncingOmie && 'animate-spin')} />
+            {syncingOmie ? 'Sincronizando Omie...' : 'Sincronizar com Omie'}
+          </Button>
           <Button
             variant="outline"
             onClick={() => handleImportDialogToggle(true)}
