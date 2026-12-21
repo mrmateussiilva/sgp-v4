@@ -6,6 +6,7 @@ export interface NativeNotificationOptions {
   body: string;
   icon?: string;
   tag?: string;
+  onClick?: () => void;
 }
 
 /**
@@ -116,9 +117,15 @@ export async function sendNativeNotification(options: NativeNotificationOptions)
   }
 
   // Fallback: new Notification() (funciona só com app aberto, mas garante compatibilidade)
-  new Notification(title, {
+  const notif = new Notification(title, {
     body,
     icon: icon || '/pwa-192x192.png',
     tag: tag || 'sgp-order-event',
   });
+  if (options.onClick) {
+    notif.onclick = () => {
+      window.focus();
+      options.onClick?.();
+    };
+  }
 }

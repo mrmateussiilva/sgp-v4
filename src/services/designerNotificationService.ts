@@ -131,10 +131,7 @@ class DesignerNotificationService {
       title: notification.title,
       body: notification.message,
       tag: `designer-notif-${notification.notification_id}`,
-    })
-      .then(() => {
-        // Registrar callback de clique via evento DOM customizado
-        // O componente NotificationBell (ou handler global) escuta esse evento
+      onClick: () => {
         window.dispatchEvent(
           new CustomEvent('designer-notification-native-click', {
             detail: {
@@ -144,10 +141,10 @@ class DesignerNotificationService {
             },
           }),
         );
-      })
-      .catch((err) => {
-        logger.warn('[DesignerNotif] Falha ao exibir notificação nativa:', err);
-      });
+      },
+    }).catch((err) => {
+      logger.warn('[DesignerNotif] Falha ao exibir notificação nativa:', err);
+    });
   }
 
   /**

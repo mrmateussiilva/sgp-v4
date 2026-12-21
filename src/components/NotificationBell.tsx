@@ -110,6 +110,7 @@ export function NotificationBell() {
   const [showSettings, setShowSettings] = useState(false);
   const navigate = useNavigate();
   const userId = useAuthStore((s) => s.userId);
+  const setor = useAuthStore((s) => s.setor);
 
   const { notifications, unreadCount } = useDesignerNotificationStore();
   const { enabled, nativeDesktop } = useNotificationSettingsStore();
@@ -122,12 +123,16 @@ export function NotificationBell() {
         notification_id: string;
       };
       designerNotificationService.markAsRead(detail.notification_id);
-      navigate(`/dashboard?pedido=${detail.order_id}`);
+      if (setor === 'designer') {
+        navigate('/dashboard/painel-designers');
+      } else if (detail.order_id > 0) {
+        navigate(`/dashboard/orders?pedido=${detail.order_id}`);
+      }
     };
 
     window.addEventListener('designer-notification-native-click', handleNativeClick);
     return () => window.removeEventListener('designer-notification-native-click', handleNativeClick);
-  }, [navigate]);
+  }, [navigate, setor]);
 
   const handleRead = useCallback(
     (notificationId: string, orderId: number) => {
@@ -137,11 +142,13 @@ export function NotificationBell() {
       if (notificationId.startsWith('action-') && orderId >= 9000) {
         return;
       }
-      if (orderId > 0) {
-        navigate(`/dashboard?pedido=${orderId}`);
+      if (setor === 'designer') {
+        navigate('/dashboard/painel-designers');
+      } else if (orderId > 0) {
+        navigate(`/dashboard/orders?pedido=${orderId}`);
       }
     },
-    [navigate],
+    [navigate, setor],
   );
 
   const handleMarkAllRead = useCallback(() => {
