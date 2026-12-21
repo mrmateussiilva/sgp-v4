@@ -52,6 +52,9 @@ export const api = {
   getOrderHistory: ordersApi.getOrderHistory,
   getSgeConsumoStatus: ordersApi.getSgeConsumoStatus,
   resendSgeConsumo: ordersApi.resendSgeConsumo,
+  getOmieNfStatus: ordersApi.getOmieNfStatus,
+  emitirOmieNf: ordersApi.emitirOmieNf,
+  consultarOmieNf: ordersApi.consultarOmieNf,
   getOrderFicha: ordersApi.getOrderFicha,
   // Orders by range
   getOrdersByDeliveryDateRange: ordersApi.getOrdersByDeliveryDateRange,

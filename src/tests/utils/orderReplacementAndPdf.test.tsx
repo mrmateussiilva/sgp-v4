@@ -12,6 +12,9 @@ vi.mock('@/services/api', () => ({
     getReposicoesPorPedido: vi.fn(),
     getSgeConsumoStatus: vi.fn().mockResolvedValue({ pedido_id: 105, status: 'nao_enviado' }),
     resendSgeConsumo: vi.fn(),
+    getOmieNfStatus: vi.fn().mockResolvedValue({ pedido_id: 105, status: 'nao_emitida' }),
+    emitirOmieNf: vi.fn(),
+    consultarOmieNf: vi.fn(),
     getOrderByIdFresh: vi.fn(),
     getOrderById: vi.fn(),
   },
@@ -221,6 +224,55 @@ describe('Vínculos de Reposição (Parser, PDF groupOrders e Ficha OrderViewMod
     const banner = await screen.findByTestId('sge-consumo-banner');
     expect(banner).toHaveTextContent(/estorno pendente no sge/i);
     expect(banner).toHaveTextContent(/entrada manual de estorno no sge/i);
+  });
+
+  it('permite emitir e consultar Nota Fiscal no Omie pela Ficha de Pedido', async () => {
+    vi.mocked(api.getReposicoesPorPedido).mockResolvedValueOnce({
+      pedido_id: 108,
+      como_origem: [],
+      como_reposicao: null,
+    });
+    vi.mocked(api.getOmieNfStatus).mockResolvedValueOnce({
+      pedido_id: 108,
+      status: 'nao_emitida',
+      omie_configured: true,
+    });
+    vi.mocked(api.emitirOmieNf).mockResolvedValueOnce({
+      pedido_id: 108,
+      status: 'pedido_criado',
+      omie_pedido_id: 9901,
+      omie_numero_pedido: '0009901',
+      mensagem: 'Pedido de Venda criado no Omie (#0009901).',
+    });
+    vi.mocked(api.consultarOmieNf).mockResolvedValueOnce({
+      pedido_id: 108,
+      status: 'faturada',
+      numero_nf: '000123',
+      chave_nfe: '35261212345678000199550010000001231000001234',
+      link_danfe: 'https://omie.teste.local/danfe/123',
+      mensagem: 'NF-e nº 000123 emitida no Omie.',
+    });
+
+    render(<OrderViewModal isOpen={true} onClose={vi.fn()} order={makeOrder({ id: 108 })} />);
+
+    const nfBanner = await screen.findByTestId('omie-nf-banner');
+    expect(nfBanner).toHaveTextContent(/nota fiscal \(omie\)/i);
+
+    fireEvent.click(screen.getByRole('button', { name: /emitir nf no omie/i }));
+    await waitFor(() => {
+      expect(api.emitirOmieNf).toHaveBeenCalledWith(108, undefined);
+      expect(screen.getByTestId('omie-nf-banner')).toHaveTextContent(/0009901/);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /atualizar nf/i }));
+    await waitFor(() => {
+      expect(api.consultarOmieNf).toHaveBeenCalledWith(108);
+      expect(screen.getByTestId('omie-nf-banner')).toHaveTextContent(/nf-e emitida no omie \(nº 000123\)/i);
+      expect(screen.getByRole('link', { name: /abrir danfe/i })).toHaveAttribute(
+        'href',
+        'https://omie.teste.local/danfe/123'
+      );
+    });
   });
 });
 

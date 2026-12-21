@@ -371,6 +371,22 @@ export interface SgeConsumoStatus {
     updated_at?: string | null;
 }
 
+export interface OmieNotaFiscalStatus {
+    pedido_id: number;
+    codigo_integracao?: string;
+    omie_cliente_id?: number | null;
+    omie_pedido_id?: number | null;
+    omie_numero_pedido?: string | null;
+    status: 'nao_emitida' | 'pedido_criado' | 'faturada' | 'erro_omie' | 'erro_rede' | 'erro_validacao' | string;
+    numero_nf?: string | null;
+    chave_nfe?: string | null;
+    link_danfe?: string | null;
+    link_xml?: string | null;
+    mensagem?: string | null;
+    updated_at?: string | null;
+    omie_configured?: boolean;
+}
+
 export const ordersApi = {
     getOrders: async (filters?: GetOrdersFilters): Promise<OrderWithItems[]> => {
         requireSessionToken();
@@ -995,6 +1011,28 @@ export const ordersApi = {
     resendSgeConsumo: async (orderId: number): Promise<SgeConsumoStatus> => {
         requireSessionToken();
         const response = await apiClient.post<SgeConsumoStatus>(`/pedidos/${orderId}/sge-consumo`);
+        return response.data;
+    },
+
+    getOmieNfStatus: async (orderId: number): Promise<OmieNotaFiscalStatus> => {
+        requireSessionToken();
+        const response = await apiClient.get<OmieNotaFiscalStatus>(`/pedidos/${orderId}/omie-nf`);
+        return response.data;
+    },
+
+    emitirOmieNf: async (orderId: number, faturar?: boolean): Promise<OmieNotaFiscalStatus> => {
+        requireSessionToken();
+        const response = await apiClient.post<OmieNotaFiscalStatus>(
+            `/pedidos/${orderId}/omie-nf`,
+            undefined,
+            { params: faturar !== undefined ? { faturar } : undefined }
+        );
+        return response.data;
+    },
+
+    consultarOmieNf: async (orderId: number): Promise<OmieNotaFiscalStatus> => {
+        requireSessionToken();
+        const response = await apiClient.post<OmieNotaFiscalStatus>(`/pedidos/${orderId}/omie-nf/consultar`);
         return response.data;
     },
 

@@ -3,11 +3,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 import { Separator } from './ui/separator';
-import { ChevronDown, Printer, Loader2, Save, Monitor, Edit2, X, Repeat, ExternalLink, PackageCheck, AlertTriangle, RefreshCw } from 'lucide-react';
+import { ChevronDown, Printer, Loader2, Save, Monitor, Edit2, X, Repeat, ExternalLink, PackageCheck, AlertTriangle, RefreshCw, FileText } from 'lucide-react';
 import { OrderItem, OrderWithItems } from '../types';
 import { api } from '../services/api';
 import type { ReposicaoPorPedidoResponse } from '../api/endpoints/reposicoes';
-import type { SgeConsumoStatus } from '../api/endpoints/orders';
+import type { SgeConsumoStatus, OmieNotaFiscalStatus } from '../api/endpoints/orders';
 import { parseReplacementObservacao } from '@/utils/orderReplacement';
 import { getItemDisplayEntries, FIELD_ALLOWED_TYPES } from '@/utils/order-item-display';
 import { logger } from '@/utils/logger';
@@ -51,6 +51,9 @@ export const OrderViewModal: React.FC<OrderViewModalProps> = ({
   const [loadingLinkedId, setLoadingLinkedId] = useState<number | null>(null);
   const [sgeStatus, setSgeStatus] = useState<SgeConsumoStatus | null>(null);
   const [isResendingSge, setIsResendingSge] = useState(false);
+  const [omieNfStatus, setOmieNfStatus] = useState<OmieNotaFiscalStatus | null>(null);
+  const [isEmittingOmie, setIsEmittingOmie] = useState(false);
+  const [isConsultingOmie, setIsConsultingOmie] = useState(false);
   const { toast } = useToast();
 
   // Buscar vínculos bidirecionais de reposição e status SGE ao abrir a ficha
@@ -58,6 +61,7 @@ export const OrderViewModal: React.FC<OrderViewModalProps> = ({
     if (!isOpen || !order?.id) {
       setReplacementLinks(null);
       setSgeStatus(null);
+      setOmieNfStatus(null);
       return;
     }
     let active = true;
@@ -79,6 +83,16 @@ export const OrderViewModal: React.FC<OrderViewModalProps> = ({
         })
         .catch(() => {
           if (active) setSgeStatus(null);
+        });
+    }
+    if (typeof api.getOmieNfStatus === 'function') {
+      api
+        .getOmieNfStatus(order.id)
+        .then((res) => {
+          if (active) setOmieNfStatus(res);
+        })
+        .catch(() => {
+          if (active) setOmieNfStatus(null);
         });
     }
     return () => {
@@ -112,6 +126,50 @@ export const OrderViewModal: React.FC<OrderViewModalProps> = ({
       });
     } finally {
       setIsResendingSge(false);
+    }
+  };
+
+  const handleEmitirOmieNf = async (faturar?: boolean) => {
+    if (!order?.id || isEmittingOmie || typeof api.emitirOmieNf !== 'function') return;
+    setIsEmittingOmie(true);
+    try {
+      const updated = await api.emitirOmieNf(order.id, faturar);
+      setOmieNfStatus(updated);
+      toast({
+        title: updated.status === 'faturada' ? 'NF-e emitida no Omie' : 'Pedido enviado ao Omie',
+        description: updated.mensagem || 'Integração com o Omie concluída.',
+      });
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      toast({
+        title: 'Não foi possível emitir NF no Omie',
+        description: typeof detail === 'string' ? detail : 'Verifique os dados fiscais do cliente e as credenciais do Omie.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsEmittingOmie(false);
+    }
+  };
+
+  const handleConsultarOmieNf = async () => {
+    if (!order?.id || isConsultingOmie || typeof api.consultarOmieNf !== 'function') return;
+    setIsConsultingOmie(true);
+    try {
+      const updated = await api.consultarOmieNf(order.id);
+      setOmieNfStatus(updated);
+      toast({
+        title: 'Status da NF atualizado',
+        description: updated.mensagem || 'Consulta ao Omie concluída.',
+      });
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      toast({
+        title: 'Falha ao consultar NF no Omie',
+        description: typeof detail === 'string' ? detail : 'Não foi possível consultar o Omie agora.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsConsultingOmie(false);
     }
   };
 
@@ -1601,6 +1659,95 @@ export const OrderViewModal: React.FC<OrderViewModalProps> = ({
                     {isResendingSge ? 'Reenviando...' : 'Reenviar ao SGE'}
                   </Button>
                 )}
+              </div>
+            )}
+
+            {/* Banner de Nota Fiscal (Omie) */}
+            {omieNfStatus && (
+              <div
+                data-testid="omie-nf-banner"
+                className={`rounded-lg border px-4 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                  omieNfStatus.status === 'faturada'
+                    ? 'border-emerald-300 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200'
+                    : omieNfStatus.status.startsWith('erro')
+                      ? 'border-amber-300 bg-amber-50/80 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200'
+                      : 'border-border bg-muted/30 text-foreground'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  <FileText className="h-4 w-4 shrink-0 mt-0.5 text-primary" />
+                  <div>
+                    <div className="font-semibold">
+                      {omieNfStatus.status === 'faturada'
+                        ? `NF-e Emitida no Omie${omieNfStatus.numero_nf ? ` (Nº ${omieNfStatus.numero_nf})` : ''}`
+                        : omieNfStatus.status === 'pedido_criado'
+                          ? `Pedido enviado ao Omie (#${omieNfStatus.omie_numero_pedido || omieNfStatus.omie_pedido_id})`
+                          : omieNfStatus.status.startsWith('erro')
+                            ? 'Omie: Pendência na emissão de NF-e'
+                            : 'Nota Fiscal (Omie)'}
+                    </div>
+                    {omieNfStatus.mensagem ? (
+                      <p className="opacity-90 mt-0.5">{omieNfStatus.mensagem}</p>
+                    ) : omieNfStatus.status === 'nao_emitida' ? (
+                      <p className="text-muted-foreground mt-0.5">
+                        {omieNfStatus.omie_configured === false
+                          ? 'Configure OMIE_APP_KEY e OMIE_APP_SECRET no .env da API para emitir NF-e.'
+                          : 'Pronto para enviar o pedido e emitir NF-e no Omie.'}
+                      </p>
+                    ) : null}
+                    {omieNfStatus.chave_nfe && (
+                      <p className="font-mono text-[10px] opacity-80 mt-0.5">
+                        Chave: {omieNfStatus.chave_nfe}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {omieNfStatus.link_danfe && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      asChild
+                      className="h-7 text-xs"
+                    >
+                      <a href={omieNfStatus.link_danfe} target="_blank" rel="noopener noreferrer">
+                        <ExternalLink className="h-3 w-3 mr-1" />
+                        Abrir DANFE
+                      </a>
+                    </Button>
+                  )}
+                  {omieNfStatus.status === 'pedido_criado' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isConsultingOmie}
+                      onClick={() => void handleConsultarOmieNf()}
+                      className="h-7 text-xs"
+                    >
+                      <RefreshCw className={`h-3 w-3 mr-1 ${isConsultingOmie ? 'animate-spin' : ''}`} />
+                      Atualizar NF
+                    </Button>
+                  )}
+                  {omieNfStatus.status !== 'faturada' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={omieNfStatus.status === 'nao_emitida' ? 'default' : 'outline'}
+                      disabled={isEmittingOmie}
+                      onClick={() => void handleEmitirOmieNf()}
+                      className="h-7 text-xs"
+                    >
+                      <FileText className="h-3 w-3 mr-1" />
+                      {isEmittingOmie
+                        ? 'Enviando...'
+                        : omieNfStatus.status === 'pedido_criado'
+                          ? 'Faturar NF no Omie'
+                          : 'Emitir NF no Omie'}
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
 

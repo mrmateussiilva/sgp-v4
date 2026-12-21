@@ -57,3 +57,9 @@ Resumo das telas, fluxos e correções implementadas no frontend desktop/web em 
   - Filtro por tipo, paginação (15 itens/página + cabeçalho fixo) e seleção múltipla com checkboxes para **Excluir selecionados** em lote.
 - **Ficha de Pedido (`src/components/OrderViewModal.tsx`)**: banner com o status da integração SGE, alerta **Estorno pendente no SGE** para pedidos cancelados após a baixa e botão **Reenviar ao SGE** em caso de erro.
 
+---
+
+## 7. Nota Fiscal via Omie (NF-e de Produto)
+- **Dados Fiscais em Clientes (`src/pages/Clientes.tsx`)**: adicionados campos opcionais `CPF/CNPJ`, `E-mail (NF-e)`, `Endereço`, `Número`, `Bairro` e `Inscrição Estadual` (com preenchimento automático de endereço/bairro via ViaCEP).
+- **Ficha de Pedido (`src/components/OrderViewModal.tsx`)**: card **Nota Fiscal (Omie)** com botões **Emitir NF no Omie**, **Atualizar NF** e **Abrir DANFE**, além de exibição do número da NF-e e chave de acesso.
+

@@ -414,6 +414,12 @@ export interface Cliente {
   cidade?: string | null;
   estado?: string | null;
   telefone?: string | null;
+  cpf_cnpj?: string | null;
+  email?: string | null;
+  endereco?: string | null;
+  numero?: string | null;
+  bairro?: string | null;
+  inscricao_estadual?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -424,6 +430,12 @@ export interface CreateClienteRequest {
   cidade?: string | null;
   estado?: string | null;
   telefone?: string | null;
+  cpf_cnpj?: string | null;
+  email?: string | null;
+  endereco?: string | null;
+  numero?: string | null;
+  bairro?: string | null;
+  inscricao_estadual?: string | null;
 }
 
 export interface UpdateClienteRequest {
@@ -433,6 +445,12 @@ export interface UpdateClienteRequest {
   cidade?: string | null;
   estado?: string | null;
   telefone?: string | null;
+  cpf_cnpj?: string | null;
+  email?: string | null;
+  endereco?: string | null;
+  numero?: string | null;
+  bairro?: string | null;
+  inscricao_estadual?: string | null;
 }
 
 export interface BulkClienteImportItem {

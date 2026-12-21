@@ -60,6 +60,12 @@ export default function Clientes() {
     cidade: '',
     estado: '',
     telefone: '',
+    cpf_cnpj: '',
+    email: '',
+    endereco: '',
+    numero: '',
+    bairro: '',
+    inscricao_estadual: '',
   });
   const [buscandoCep, setBuscandoCep] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -315,6 +321,8 @@ export default function Clientes() {
           ...prev,
           cidade: data.localidade,
           estado: data.uf,
+          endereco: prev.endereco || data.logradouro || '',
+          bairro: prev.bairro || data.bairro || '',
         }));
         
         toast({
@@ -415,6 +423,12 @@ export default function Clientes() {
         cidade: cliente.cidade ?? '',
         estado: cliente.estado ?? '',
         telefone: cliente.telefone ?? '',
+        cpf_cnpj: cliente.cpf_cnpj ?? '',
+        email: cliente.email ?? '',
+        endereco: cliente.endereco ?? '',
+        numero: cliente.numero ?? '',
+        bairro: cliente.bairro ?? '',
+        inscricao_estadual: cliente.inscricao_estadual ?? '',
       });
       setEditando(cliente.id);
     } else {
@@ -424,6 +438,12 @@ export default function Clientes() {
         cidade: '',
         estado: '',
         telefone: '',
+        cpf_cnpj: '',
+        email: '',
+        endereco: '',
+        numero: '',
+        bairro: '',
+        inscricao_estadual: '',
       });
       setEditando(null);
     }
@@ -980,6 +1000,80 @@ export default function Clientes() {
               {erros.telefone && (
                 <p className="text-sm text-destructive">{erros.telefone}</p>
               )}
+            </div>
+
+            {/* Dados Fiscais (Omie NF-e) */}
+            <div className="pt-2 border-t space-y-3">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                Dados Fiscais (Opcional — para NF-e no Omie)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="cpf_cnpj" className="text-xs">CPF / CNPJ</Label>
+                  <Input
+                    id="cpf_cnpj"
+                    value={form.cpf_cnpj ?? ''}
+                    onChange={(e) => handleFormChange('cpf_cnpj', e.target.value)}
+                    placeholder="000.000.000-00 ou CNPJ"
+                    className="bg-white"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="email" className="text-xs">E-mail (NF-e)</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    value={form.email ?? ''}
+                    onChange={(e) => handleFormChange('email', e.target.value)}
+                    placeholder="contato@empresa.com"
+                    className="bg-white"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-2 space-y-1.5">
+                  <Label htmlFor="endereco" className="text-xs">Endereço</Label>
+                  <Input
+                    id="endereco"
+                    value={form.endereco ?? ''}
+                    onChange={(e) => handleFormChange('endereco', e.target.value)}
+                    placeholder="Rua / Avenida"
+                    className="bg-white"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="numero" className="text-xs">Número</Label>
+                  <Input
+                    id="numero"
+                    value={form.numero ?? ''}
+                    onChange={(e) => handleFormChange('numero', e.target.value)}
+                    placeholder="123"
+                    className="bg-white"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="bairro" className="text-xs">Bairro</Label>
+                  <Input
+                    id="bairro"
+                    value={form.bairro ?? ''}
+                    onChange={(e) => handleFormChange('bairro', e.target.value)}
+                    placeholder="Centro"
+                    className="bg-white"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="inscricao_estadual" className="text-xs">Inscrição Estadual</Label>
+                  <Input
+                    id="inscricao_estadual"
+                    value={form.inscricao_estadual ?? ''}
+                    onChange={(e) => handleFormChange('inscricao_estadual', e.target.value)}
+                    placeholder="Opcional"
+                    className="bg-white"
+                  />
+                </div>
+              </div>
             </div>
           </div>
 
