@@ -44,6 +44,16 @@ export interface ProductionTypeData {
     nPedidos: number;        // Quantidade de pedidos distintos com este tipo
 }
 
+export interface MaterialSalesData {
+    material: string;        // Chave normalizada, ex: "tactel", "poliondas", "totem"
+    label: string;           // Rótulo legível, ex: "Tactel", "Poliondas", "Totem"
+    totalVendido: number;    // Soma em R$ de todos os itens vendidos desse material
+    quantidade: number;      // Total de peças/unidades
+    metroQuadrado: number;   // Área total vendida em m²
+    percentual: number;      // % do totalVendido geral
+    nPedidos: number;        // Quantidade de pedidos distintos com este material
+}
+
 const BRT_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
     year: 'numeric',
@@ -339,6 +349,151 @@ export const calculateProductionTypeMix = (orders: OrderWithItems[]): Production
         label: g.label,
         totalVendido: Math.round(g.totalVendido * 100) / 100,
         quantidade: g.quantidade,
+        percentual: totalGeral > 0 ? Math.round((g.totalVendido / totalGeral) * 1000) / 10 : 0,
+        nPedidos: g.orderIds.size,
+    }));
+
+    result.sort((a, b) => b.totalVendido - a.totalVendido);
+    return result;
+};
+
+const MATERIAL_ACRONYMS = new Set(['mdf', 'pvc', 'ps', '3d', 'uv', 'dtf', 'pe', 'pp']);
+
+function formatMaterialLabel(raw: string): string {
+    return raw
+        .trim()
+        .split(/\s+/)
+        .map((word) => {
+            const lower = word.toLowerCase();
+            if (MATERIAL_ACRONYMS.has(lower)) {
+                return lower.toUpperCase();
+            }
+            if (lower === 'de' || lower === 'da' || lower === 'do' || lower === 'e') {
+                return lower;
+            }
+            return lower.charAt(0).toUpperCase() + lower.slice(1);
+        })
+        .join(' ');
+}
+
+function getItemAreaM2(item: OrderItem, qty: number): number {
+    const anyItem = item as unknown as Record<string, unknown>;
+    const m2 = parseDecimal(anyItem.metro_quadrado);
+    if (m2 > 0) return m2;
+    const l = parseDecimal(anyItem.largura);
+    const a = parseDecimal(anyItem.altura);
+    if (l > 0 && a > 0) return l * a * qty;
+    return 0;
+}
+
+/**
+ * Normaliza o material de venda de um item (ex.: Tactel, Malha, Poliondas)
+ * com fallback para o tipo de produção (ex.: Totem, Impressão 3D) quando não há substrato.
+ * Também unifica prefixos antigos com fornecedor ("TACTEL - VIPAL" -> "Tactel").
+ */
+export const normalizeMaterialSalesKey = (item: OrderItem): { material: string; label: string } => {
+    const anyItem = item as unknown as Record<string, string | undefined>;
+    const tipoProd = (item.tipo_producao || '').trim().toLowerCase();
+    const tipoAdesivo = (anyItem.tipo_adesivo || '').trim();
+    const tecido = (item.tecido || '').trim();
+
+    let rawMaterial = '';
+    if (tipoProd === 'adesivo' && tipoAdesivo) {
+        rawMaterial = tipoAdesivo;
+    } else if (tecido) {
+        rawMaterial = tecido;
+    } else if (tipoAdesivo) {
+        rawMaterial = tipoAdesivo;
+    }
+
+    if (rawMaterial) {
+        // Remove sufixo legado de fornecedor ("TACTEL - ALEXANDRE" -> "TACTEL")
+        const baseName = rawMaterial.split(/\s+-\s+/)[0].trim();
+        const key = baseName
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, '_');
+        return {
+            material: key,
+            label: formatMaterialLabel(baseName),
+        };
+    }
+
+    const fallback = normalizeProductionType(item.tipo_producao);
+    return {
+        material: fallback.tipo,
+        label: fallback.label,
+    };
+};
+
+/**
+ * Calcula a distribuição de vendas (faturamento em R$) agrupada por tipo de material
+ */
+export const calculateMaterialSalesMix = (orders: OrderWithItems[]): MaterialSalesData[] => {
+    const groups: Record<string, {
+        material: string;
+        label: string;
+        totalVendido: number;
+        quantidade: number;
+        metroQuadrado: number;
+        orderIds: Set<number>;
+    }> = {};
+
+    let totalGeral = 0;
+
+    orders.forEach((order) => {
+        const items = order.items && order.items.length > 0 ? order.items : [];
+
+        if (items.length === 0) {
+            const { tipo: material, label } = normalizeProductionType(null);
+            const key = material;
+            if (!groups[key]) {
+                groups[key] = { material: key, label, totalVendido: 0, quantidade: 0, metroQuadrado: 0, orderIds: new Set() };
+            }
+            const valor = typeof order.valor_total === 'number'
+                ? order.valor_total
+                : parseDecimal(order.valor_total ?? order.total_value);
+            groups[key].totalVendido += valor;
+            groups[key].quantidade += 1;
+            groups[key].orderIds.add(order.id);
+            totalGeral += valor;
+            return;
+        }
+
+        const itemsValues = items.map((item) => getItemValue(item));
+        const sumItemValues = itemsValues.reduce((a, b) => a + b, 0);
+        const orderVal = typeof order.valor_total === 'number'
+            ? order.valor_total
+            : parseDecimal(order.valor_total ?? order.total_value);
+        const shouldDistributeOrderVal = sumItemValues === 0 && orderVal > 0;
+
+        items.forEach((item, index) => {
+            const { material, label } = normalizeMaterialSalesKey(item);
+            if (!groups[material]) {
+                groups[material] = { material, label, totalVendido: 0, quantidade: 0, metroQuadrado: 0, orderIds: new Set() };
+            }
+
+            const itemVal = shouldDistributeOrderVal
+                ? Math.round((orderVal / items.length) * 100) / 100
+                : itemsValues[index];
+            const itemQty = getItemQuantity(item);
+            const itemArea = getItemAreaM2(item, itemQty);
+
+            groups[material].totalVendido += itemVal;
+            groups[material].quantidade += itemQty;
+            groups[material].metroQuadrado += itemArea;
+            groups[material].orderIds.add(order.id);
+            totalGeral += itemVal;
+        });
+    });
+
+    const result: MaterialSalesData[] = Object.values(groups).map((g) => ({
+        material: g.material,
+        label: g.label,
+        totalVendido: Math.round(g.totalVendido * 100) / 100,
+        quantidade: g.quantidade,
+        metroQuadrado: Math.round(g.metroQuadrado * 100) / 100,
         percentual: totalGeral > 0 ? Math.round((g.totalVendido / totalGeral) * 1000) / 10 : 0,
         nPedidos: g.orderIds.size,
     }));

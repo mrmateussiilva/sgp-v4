@@ -29,6 +29,7 @@ import { DashboardKpis } from '@/components/dashboard/DashboardKpis';
 import { DashboardCharts } from '@/components/dashboard/DashboardCharts';
 import { DashboardInsights } from '@/components/dashboard/DashboardInsights';
 import { ProductionMixChart } from '@/components/dashboard/ProductionMixChart';
+import { MaterialSalesChart } from '@/components/dashboard/MaterialSalesChart';
 
 // Service
 import {
@@ -37,9 +38,11 @@ import {
   filterRawOrdersByPeriod,
   calculateStats,
   calculateProductionTypeMix,
+  calculateMaterialSalesMix,
   generateInsights,
   DashboardStats,
-  ProductionTypeData
+  ProductionTypeData,
+  MaterialSalesData,
 } from '@/services/dashboardService';
 import { OrderWithItems } from '@/types';
 
@@ -62,6 +65,7 @@ export default function PainelDesempenho() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [insights, setInsights] = useState<string[]>([]);
   const [productionMix, setProductionMix] = useState<ProductionTypeData[]>([]);
+  const [materialMix, setMaterialMix] = useState<MaterialSalesData[]>([]);
   const [isSearched, setIsSearched] = useState<boolean>(false);
   const requestSeqRef = useRef<number>(0);
 
@@ -85,12 +89,14 @@ export default function PainelDesempenho() {
 
       const filteredRaw = filterRawOrdersByPeriod(allOrders, sDate, eDate, dMode);
       const calculatedMix = calculateProductionTypeMix(filteredRaw);
+      const calculatedMaterialMix = calculateMaterialSalesMix(filteredRaw);
 
       const generatedInsights = generateInsights(calculatedStats, calculatedMix);
 
       setStats(calculatedStats);
       setInsights(generatedInsights);
       setProductionMix(calculatedMix);
+      setMaterialMix(calculatedMaterialMix);
     },
     [startDate, endDate, dateMode]
   );
@@ -439,6 +445,14 @@ export default function PainelDesempenho() {
                     </span>
                   )}
                 </TabsTrigger>
+                <TabsTrigger value="materials" className="rounded-lg px-8 data-[state=active]:bg-white data-[state=active]:shadow-sm data-[state=active]:text-blue-600 font-bold transition-all flex items-center gap-2">
+                  Vendas por Material
+                  {materialMix.length > 0 && (
+                    <span className="text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-black">
+                      {materialMix.length}
+                    </span>
+                  )}
+                </TabsTrigger>
               </TabsList>
               {isSearched && !loading && (
                 <div className="hidden sm:flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-400">
@@ -513,6 +527,13 @@ export default function PainelDesempenho() {
                 data={productionMix}
                 loading={loading}
                 totalGeral={stats?.totalVendido ?? 0}
+              />
+            </TabsContent>
+
+            <TabsContent value="materials" className="mt-0 focus-visible:outline-none">
+              <MaterialSalesChart
+                data={materialMix}
+                loading={loading}
               />
             </TabsContent>
           </Tabs>

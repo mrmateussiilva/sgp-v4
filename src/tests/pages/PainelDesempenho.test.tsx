@@ -16,6 +16,13 @@ vi.mock('@/components/dashboard/DashboardCharts', () => ({
 vi.mock('@/components/dashboard/ProductionMixChart', () => ({
   ProductionMixChart: () => <div data-testid="production-mix-chart" />,
 }));
+vi.mock('@/components/dashboard/MaterialSalesChart', () => ({
+  MaterialSalesChart: ({ data }: { data: Array<{ label: string; totalVendido: number }> }) => (
+    <div data-testid="material-sales-chart">
+      {data.map((d) => `${d.label}:${d.totalVendido}`).join('|')}
+    </div>
+  ),
+}));
 
 const sampleOrders: OrderWithItems[] = [
   {
@@ -163,6 +170,38 @@ describe('PainelDesempenho', () => {
     await waitFor(() => {
       expect(screen.queryByText('Cliente Antigo Obsoleto')).not.toBeInTheDocument();
     });
+  });
+
+  it('exibe a aba Vendas por Material com dados agrupados dos itens', async () => {
+    localStorage.setItem('dashboard_startDate', '2026-12-01');
+    localStorage.setItem('dashboard_endDate', '2026-12-14');
+    localStorage.setItem('dashboard_dateMode', 'entrada');
+    vi.mocked(api.getOrders).mockResolvedValueOnce([
+      {
+        ...sampleOrders[0],
+        items: [
+          {
+            id: 1,
+            order_id: 1,
+            item_name: 'Painel Tactel',
+            tipo_producao: 'painel',
+            tecido: 'Tactel',
+            quantity: 2,
+            unit_price: 250,
+            subtotal: 500,
+          },
+        ],
+      },
+    ]);
+
+    render(<PainelDesempenho />);
+    fireEvent.click(screen.getByRole('button', { name: /atualizar dashboard/i }));
+
+    const matTab = await screen.findByRole('tab', { name: /vendas por material/i });
+    fireEvent.mouseDown(matTab);
+    fireEvent.click(matTab);
+
+    expect(await screen.findByTestId('material-sales-chart')).toHaveTextContent('Tactel:500');
   });
 });
 

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
     calculateProductionTypeMix,
+    calculateMaterialSalesMix,
+    normalizeMaterialSalesKey,
     filterOrdersByPeriod,
     filterRawOrdersByPeriod,
     normalizeProductionType,
@@ -298,6 +300,66 @@ describe('dashboardService - Mix de Produção', () => {
             expect(inDec14).toHaveLength(1);
             expect(inDec14[0].data).toBe('2026-12-14');
             expect(inDec15).toHaveLength(0);
+        });
+    });
+
+    describe('calculateMaterialSalesMix', () => {
+        it('normaliza Tactel com sufixo de fornecedor, Poliondas, tipo_adesivo e fallback para Totem', () => {
+            expect(
+                normalizeMaterialSalesKey({ tipo_producao: 'painel', tecido: 'TACTEL - VIPAL' } as OrderItem)
+            ).toEqual({ material: 'tactel', label: 'Tactel' });
+            expect(
+                normalizeMaterialSalesKey({ tipo_producao: 'adesivo', tipo_adesivo: 'Vinil Fosco' } as unknown as OrderItem)
+            ).toEqual({ material: 'vinil_fosco', label: 'Vinil Fosco' });
+            expect(
+                normalizeMaterialSalesKey({ tipo_producao: 'totem' } as OrderItem)
+            ).toEqual({ material: 'totem', label: 'Totem' });
+        });
+
+        it('agrupa faturamento, m², quantidade e participação por tipo de material', () => {
+            const orders: OrderWithItems[] = [
+                {
+                    id: 1,
+                    numero: '101',
+                    customer_name: 'Cliente 1',
+                    address: 'Rua A',
+                    total_value: 1500,
+                    valor_total: 1500,
+                    status: OrderStatus.Concluido,
+                    items: [
+                        { id: 1, order_id: 1, item_name: 'P1', tipo_producao: 'painel', tecido: 'Tactel', largura: '3', altura: '2', metro_quadrado: '6', quantity: 2, unit_price: 500, subtotal: 1000 },
+                        { id: 2, order_id: 1, item_name: 'T1', tipo_producao: 'totem', tecido: 'Poliondas', quantity: 5, unit_price: 100, subtotal: 500 },
+                    ],
+                },
+                {
+                    id: 2,
+                    numero: '102',
+                    customer_name: 'Cliente 2',
+                    address: 'Rua B',
+                    total_value: 600,
+                    valor_total: 600,
+                    status: OrderStatus.EmProcessamento,
+                    items: [
+                        { id: 3, order_id: 2, item_name: 'P2', tipo_producao: 'painel', tecido: 'TACTEL - ALEXANDRE', largura: '2', altura: '2', metro_quadrado: '4', quantity: 1, unit_price: 400, subtotal: 400 },
+                        { id: 4, order_id: 2, item_name: 'T2', tipo_producao: 'totem', quantity: 1, unit_price: 200, subtotal: 200 },
+                    ],
+                },
+            ];
+
+            const mix = calculateMaterialSalesMix(orders);
+            expect(mix.map((m) => m.label)).toEqual(['Tactel', 'Poliondas', 'Totem']);
+
+            expect(mix[0].totalVendido).toBe(1400);
+            expect(mix[0].quantidade).toBe(3);
+            expect(mix[0].metroQuadrado).toBe(10);
+            expect(mix[0].nPedidos).toBe(2);
+            expect(mix[0].percentual).toBe(66.7);
+
+            expect(mix[1].totalVendido).toBe(500);
+            expect(mix[1].nPedidos).toBe(1);
+
+            expect(mix[2].totalVendido).toBe(200);
+            expect(mix[2].nPedidos).toBe(1);
         });
     });
 });
