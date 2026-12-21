@@ -96,11 +96,52 @@ describe('designerNotificationService — compatibilidade com broadcast enxuto',
     expect(useDesignerNotificationStore.getState().notifications).toHaveLength(1);
     expect(useDesignerNotificationStore.getState().unreadCount).toBe(1);
     expect(sendNativeNotification).toHaveBeenCalledTimes(1);
-    expect(sendNativeNotification).toHaveBeenCalledWith({
-      title: 'Arte liberada',
-      body: 'A arte do pedido #42 foi liberada.',
-      tag: 'designer-notif-notif-1',
+    expect(sendNativeNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Arte liberada',
+        body: 'A arte do pedido #42 foi liberada.',
+        tag: 'designer-notif-notif-1',
+        onClick: expect.any(Function),
+      })
+    );
+  });
+
+  it('NÃO dispara designer-notification-native-click automaticamente ao apenas exibir a notificação (evita redirecionar para tela inicial)', async () => {
+    const clickSpy = vi.fn();
+    window.addEventListener('designer-notification-native-click', clickSpy);
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => [
+        {
+          id: 9,
+          notification_id: 'notif-no-redirect',
+          user_id: 7,
+          order_id: 99,
+          art_id: 0,
+          tipo: 'designer_art_ready',
+          titulo: 'Arte liberada',
+          mensagem: 'Pedido #99',
+          visualizada: false,
+          created_at: '2026-12-21T12:00:00Z',
+          read_at: null,
+        },
+      ],
     });
+
+    designerNotificationService.start();
+    emitWs({ type: 'designer_art_ready' });
+    await flushPromises();
+
+    // Não pode ter disparado o evento de clique nem redirecionado sozinho!
+    expect(clickSpy).not.toHaveBeenCalled();
+
+    // Só dispara se o callback onClick real da notificação for invocado
+    const callArg = vi.mocked(sendNativeNotification).mock.calls[0][0];
+    callArg.onClick?.();
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    window.removeEventListener('designer-notification-native-click', clickSpy);
   });
 
   it('não dispara notificação nativa duplicada para notificações já carregadas no login', async () => {
@@ -145,11 +186,14 @@ describe('designerNotificationService — compatibilidade com broadcast enxuto',
     await flushPromises();
 
     expect(sendNativeNotification).toHaveBeenCalledTimes(1);
-    expect(sendNativeNotification).toHaveBeenCalledWith({
-      title: 'Arte liberada',
-      body: 'Pedido #11',
-      tag: 'designer-notif-notif-new',
-    });
+    expect(sendNativeNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Arte liberada',
+        body: 'Pedido #11',
+        tag: 'designer-notif-notif-new',
+        onClick: expect.any(Function),
+      })
+    );
   });
 
   it('mantém compatibilidade com payload legado e marca leitura via PATCH /api/notificacoes', async () => {
