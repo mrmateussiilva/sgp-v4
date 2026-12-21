@@ -121,6 +121,9 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
   const [isEditing, setIsEditing] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [materialToDelete, setMaterialToDelete] = useState<Material | null>(null);
+  const [selectedMaterialIds, setSelectedMaterialIds] = useState<number[]>([]);
+  const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [adjustTarget, setAdjustTarget] = useState<Material | null>(null);
   const [adjustMode, setAdjustMode] = useState<'delta' | 'set'>('delta');
   const [adjustAmount, setAdjustAmount] = useState('');
@@ -742,6 +745,29 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
     }
   };
 
+  const handleConfirmBulkDelete = async () => {
+    if (!sessionToken || selectedMaterialIds.length === 0) return;
+    setIsBulkDeleting(true);
+    try {
+      await Promise.all(selectedMaterialIds.map((id) => deleteMaterial(sessionToken, id)));
+      toast({
+        title: 'Materiais excluídos',
+        description: `${selectedMaterialIds.length} material(is) excluído(s) com sucesso.`,
+      });
+      setSelectedMaterialIds([]);
+      setShowBulkDeleteModal(false);
+      await loadMateriais();
+    } catch {
+      toast({
+        title: 'Erro ao excluir materiais',
+        description: 'Não foi possível excluir todos os materiais selecionados.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
+
   const stockCounts = useMemo(
     () =>
       materiais.reduce(
@@ -1040,6 +1066,33 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
               </Button>
             </div>
           </div>
+          {selectedMaterialIds.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs">
+              <span className="font-medium">
+                {selectedMaterialIds.length} material(is) selecionado(s)
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setSelectedMaterialIds([])}
+                >
+                  Limpar seleção
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => setShowBulkDeleteModal(true)}
+                  className="gap-1.5"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Excluir selecionados ({selectedMaterialIds.length})
+                </Button>
+              </div>
+            </div>
+          )}
         </CardHeader>
         <CardContent className="space-y-4">
           {isLoading && materiais.length === 0 ? (
@@ -1050,6 +1103,23 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                 <Table>
                   <TableHeader className="sticky top-0 bg-card z-10 shadow-xs">
                     <TableRow>
+                      <TableHead className="w-[40px]">
+                        <Checkbox
+                          aria-label="Selecionar todos da página"
+                          checked={
+                            paginatedMateriais.length > 0 &&
+                            paginatedMateriais.every((m) => selectedMaterialIds.includes(m.id))
+                          }
+                          onCheckedChange={(checked) => {
+                            const pageIds = paginatedMateriais.map((m) => m.id);
+                            if (checked) {
+                              setSelectedMaterialIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+                            } else {
+                              setSelectedMaterialIds((prev) => prev.filter((id) => !pageIds.includes(id)));
+                            }
+                          }}
+                        />
+                      </TableHead>
                       <TableHead>Nome</TableHead>
                       <TableHead>Tipo</TableHead>
                       <TableHead>Regra de Baixa</TableHead>
@@ -1064,7 +1134,7 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                   <TableBody>
                     {paginatedMateriais.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
+                        <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
                           Nenhum material encontrado
                         </TableCell>
                       </TableRow>
@@ -1074,8 +1144,22 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
                         const minimo = Number(material.estoque_minimo ?? 0);
                         const isZero = material.ativo && saldo <= 1e-9;
                         const isLow = material.ativo && !isZero && minimo > 0 && saldo <= minimo + 1e-9;
+                        const isRowSelected = selectedMaterialIds.includes(material.id);
                         return (
-                        <TableRow key={material.id}>
+                        <TableRow key={material.id} className={isRowSelected ? 'bg-muted/40' : undefined}>
+                          <TableCell className="w-[40px] py-2.5">
+                            <Checkbox
+                              aria-label={`Selecionar ${material.nome}`}
+                              checked={isRowSelected}
+                              onCheckedChange={(checked) => {
+                                setSelectedMaterialIds((prev) =>
+                                  checked
+                                    ? Array.from(new Set([...prev, material.id]))
+                                    : prev.filter((id) => id !== material.id)
+                                );
+                              }}
+                            />
+                          </TableCell>
                           <TableCell className="font-medium py-2.5">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span>{material.nome}</span>
@@ -1985,6 +2069,27 @@ export default function GestaoMateriais({ embedded = false }: GestaoMateriaisPro
               disabled={isApplyingDaily || isLoadingDaily || !dailyPreview?.pode_descontar}
             >
               {isApplyingDaily ? 'Descontando no SGE...' : 'Confirmar Desconto do Dia no SGE'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Confirmação de Exclusão em Lote */}
+      <Dialog open={showBulkDeleteModal} onOpenChange={(open) => !isBulkDeleting && setShowBulkDeleteModal(open)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Excluir materiais selecionados</DialogTitle>
+            <DialogDescription>
+              Tem certeza que deseja excluir os <strong>{selectedMaterialIds.length}</strong> materiais selecionados?
+              Esta ação não pode ser desfeita.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowBulkDeleteModal(false)} disabled={isBulkDeleting}>
+              Cancelar
+            </Button>
+            <Button variant="destructive" onClick={() => void handleConfirmBulkDelete()} disabled={isBulkDeleting}>
+              {isBulkDeleting ? 'Excluindo...' : `Excluir (${selectedMaterialIds.length})`}
             </Button>
           </DialogFooter>
         </DialogContent>

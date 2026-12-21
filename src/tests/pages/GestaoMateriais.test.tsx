@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '../test-utils';
 import GestaoMateriais from '@/pages/admin/GestaoMateriais';
 import Admin from '@/pages/Admin';
 import { useAuthStore } from '@/store/authStore';
-import { getMateriais, updateMaterial } from '@/services/api';
+import { getMateriais, updateMaterial, deleteMaterial } from '@/services/api';
 import { resourcesApi } from '@/api/endpoints/resources';
 
 vi.mock('@/services/api', () => ({
@@ -347,6 +347,25 @@ describe('GestaoMateriais - estoque mínimo e ajuste rápido', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Editar vínculo SGE de TACTEL' }));
     expect(await screen.findByText('2 fornecedor(es) selecionado(s)')).toBeInTheDocument();
+  });
+
+  it('permite selecionar vários materiais na tabela e excluir em lote', async () => {
+    vi.mocked(deleteMaterial).mockResolvedValue(true as never);
+    render(<GestaoMateriais embedded />);
+
+    await screen.findByText('Tactel Premium');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar Tactel Premium' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar Lona Frontlit' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /excluir selecionados \(2\)/i }));
+    const confirmBtn = await screen.findByRole('button', { name: /^excluir \(2\)$/i });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(deleteMaterial).toHaveBeenCalledWith('token-admin', 1);
+      expect(deleteMaterial).toHaveBeenCalledWith('token-admin', 2);
+    });
   });
 });
 
