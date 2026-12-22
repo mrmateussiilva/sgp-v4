@@ -6,6 +6,21 @@ import { useAuthStore } from '@/store/authStore';
 
 const LIMIT = 50;
 
+const formatLocalDate = (date: Date): string => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+};
+
+export const getTodayStr = (): string => formatLocalDate(new Date());
+
+export const getDaysAgoStr = (days: number): string => {
+    const d = new Date();
+    d.setDate(d.getDate() - days);
+    return formatLocalDate(d);
+};
+
 export function useDesignerPanel() {
     const [designers, setDesigners] = useState<{ id: number; nome: string }[]>([]);
     const [activeDesigner, setActiveDesigner] = useState<string>('');
@@ -16,15 +31,9 @@ export function useDesignerPanel() {
     const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
     const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(true);
 
-    const getTodayStr = () => new Date().toISOString().split('T')[0];
-    const getDaysAgoStr = (days: number) => {
-        const d = new Date();
-        d.setDate(d.getDate() - days);
-        return d.toISOString().split('T')[0];
-    };
-
-    const [startDate, setStartDate] = useState<string>(getDaysAgoStr(7));
-    const [endDate, setEndDate] = useState<string>(getTodayStr());
+    // Padrão aberto ('') para nunca esconder pedidos atrasados de semanas anteriores
+    const [startDate, setStartDate] = useState<string>('');
+    const [endDate, setEndDate] = useState<string>('');
     const [offset, setOffset] = useState(0);
     const [hasMore, setHasMore] = useState(true);
 
@@ -37,6 +46,7 @@ export function useDesignerPanel() {
     const itemsRef = useRef(items);
     const isRefreshingRef = useRef(isRefreshing);
     const activeDesignerRef = useRef(activeDesigner);
+    const requestSeqRef = useRef(0);
     // Preserva estado otimista apenas enquanto o PATCH daquele item está em andamento.
     const pendingStatusUpdatesRef = useRef<Map<number, StatusArte>>(new Map());
 
@@ -76,8 +86,10 @@ export function useDesignerPanel() {
         isLoadMore = false,
         dateOverrides?: { start?: string; end?: string }
     ) => {
-        if (!designerName || isRefreshingRef.current) return;
+        if (!designerName) return;
+        if (isLoadMore && isRefreshingRef.current) return;
 
+        const seq = ++requestSeqRef.current;
         const currentOffset = isLoadMore ? offsetRef.current + LIMIT : 0;
         const sDate = dateOverrides?.start ?? startDateRef.current;
         const eDate = dateOverrides?.end ?? endDateRef.current;
@@ -85,11 +97,14 @@ export function useDesignerPanel() {
         setIsRefreshing(true);
         try {
             const designerItems = await designersApi.getItensPorDesigner(designerName, {
-                start_date: sDate,
-                end_date: eDate,
+                start_date: sDate || undefined,
+                end_date: eDate || undefined,
                 limit: LIMIT,
                 offset: currentOffset,
             });
+
+            // Descarta resposta obsoleta se o usuário trocou de aba/filtro enquanto estava em voo
+            if (seq !== requestSeqRef.current) return;
 
             if (isLoadMore) {
                 setItems(prev => {
@@ -115,6 +130,7 @@ export function useDesignerPanel() {
             setHasMore(designerItems.length === LIMIT);
             setLastUpdated(new Date());
         } catch (error) {
+            if (seq !== requestSeqRef.current) return;
             console.error('Erro ao buscar itens do designer:', error);
             toast({
                 title: 'Erro ao carregar',
@@ -122,22 +138,28 @@ export function useDesignerPanel() {
                 variant: 'destructive'
             });
         } finally {
-            setIsRefreshing(false);
+            if (seq === requestSeqRef.current) {
+                setIsRefreshing(false);
+            }
         }
     }, [toast]);
 
-    // Busca itens quando activeDesigner muda
+    // Busca itens quando activeDesigner muda (limpa lista anterior para não piscar itens de outro designer)
     useEffect(() => {
         if (activeDesigner) {
+            setItems([]);
+            setSelectedItem(null);
+            setOffset(0);
             refreshItems(activeDesigner, false);
         }
     }, [activeDesigner, refreshItems]);
 
-    // Polling a cada 30 segundos
+    // Polling a cada 30 segundos (pausa automaticamente quando a janela está em segundo plano)
     useEffect(() => {
         let timer: NodeJS.Timeout | null = null;
         if (autoRefreshEnabled && activeDesigner) {
             timer = setInterval(() => {
+                if (typeof document !== 'undefined' && document.hidden) return;
                 refreshItems(activeDesigner, false);
             }, 30000);
         }
@@ -147,7 +169,7 @@ export function useDesignerPanel() {
     }, [autoRefreshEnabled, activeDesigner, refreshItems]);
 
     // Atualização otimista com rollback e tratamento de conflito (HTTP 409)
-    const toggleStatusArte = async (item: DesignerArteItem) => {
+    const toggleStatusArte = useCallback(async (item: DesignerArteItem) => {
         const newStatus: StatusArte = item.status_arte === 'liberado' ? 'aguardando' : 'liberado';
         pendingStatusUpdatesRef.current.set(item.item_id, newStatus);
         
@@ -197,9 +219,9 @@ export function useDesignerPanel() {
         } finally {
             pendingStatusUpdatesRef.current.delete(item.item_id);
         }
-    };
+    }, [refreshItems, toast]);
 
-    const handlePostComentario = async (itemId: number, texto: string) => {
+    const handlePostComentario = useCallback(async (itemId: number, texto: string) => {
         const username = useAuthStore.getState().username;
         const autor = username || 'Usuário';
 
@@ -217,7 +239,7 @@ export function useDesignerPanel() {
             });
             return false;
         }
-    };
+    }, [toast]);
 
     return {
         designers,
