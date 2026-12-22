@@ -111,5 +111,63 @@ describe('TelaPainelDesigners Integration Tests', () => {
     });
   });
 
+  it('deve filtrar itens pela busca instantânea e limpar busca', async () => {
+    const user = userEvent.setup();
+    render(<TelaPainelDesigners />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Cliente A')).toBeInTheDocument();
+      expect(screen.getByText('Cliente B')).toBeInTheDocument();
+    });
+
+    const searchInput = screen.getByPlaceholderText(/Pedido, cliente, material/i);
+    await user.type(searchInput, 'Cliente A');
+
+    expect(screen.getByText('Cliente A')).toBeInTheDocument();
+    expect(screen.queryByText('Cliente B')).not.toBeInTheDocument();
+
+    await user.click(screen.getByLabelText('Limpar busca'));
+
+    expect(screen.getByText('Cliente A')).toBeInTheDocument();
+    expect(screen.getByText('Cliente B')).toBeInTheDocument();
+  });
+
+  it('deve navegar entre artes no modal e copiar especificações', async () => {
+    const user = userEvent.setup();
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    render(<TelaPainelDesigners />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Cliente A')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByText('Cliente A'));
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    // Copia especificações pelo botão do modal
+    await user.click(screen.getByRole('button', { name: /Copiar$/i }));
+    expect(writeTextMock).toHaveBeenCalledTimes(1);
+    expect(writeTextMock.mock.calls[0][0]).toContain('Cliente A');
+
+    // Navega para o próximo item (Cliente B)
+    await user.click(screen.getByLabelText('Próxima arte'));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Cliente B' })).toBeInTheDocument();
+    });
+
+    // Volta para o anterior (Cliente A)
+    await user.click(screen.getByLabelText('Arte anterior'));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Cliente A' })).toBeInTheDocument();
+    });
+  });
 
 });
