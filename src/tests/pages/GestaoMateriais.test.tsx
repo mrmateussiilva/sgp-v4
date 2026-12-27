@@ -7,6 +7,13 @@ import { getMateriais, updateMaterial, deleteMaterial } from '@/services/api';
 import { resourcesApi } from '@/api/endpoints/resources';
 
 vi.mock('@/services/api', () => ({
+  api: {
+    getOmieNfPermissoes: vi.fn().mockResolvedValue({
+      allowed_setores: ['admin', 'financeiro'],
+      can_emitir_nf: true,
+    }),
+    updateOmieNfPermissoes: vi.fn(),
+  },
   getMateriais: vi.fn(),
   createMaterial: vi.fn(),
   updateMaterial: vi.fn(),

@@ -32,6 +32,7 @@ import {
   MoreHorizontal,
   Receipt,
   Loader2,
+  Tag,
 } from 'lucide-react';
 
 interface OrderTableRowProps {
@@ -97,11 +98,13 @@ const OrderTableRowComponent = (props: OrderTableRowProps) => {
 
   const {
     danfeLoading,
+    etiquetaLoading,
     danfePreviewOpen,
     danfePdfBlob,
     danfeTitle,
     danfeFilename,
     openDanfePreview,
+    openDanfeEtiquetaFromOrder,
     closeDanfePreview,
   } = useOmieDanfePrint();
 
@@ -687,36 +690,69 @@ const OrderTableRowComponent = (props: OrderTableRowProps) => {
           )}
 
           {order.omie_nf_status === 'faturada' && (
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    disabled={danfeLoading}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void openDanfePreview(
-                        order.id,
-                        order.omie_numero_nf || order.numero || String(order.id)
-                      );
-                    }}
-                    aria-label={`Imprimir DANFE do pedido ${order.numero || order.id}`}
-                    title="Imprimir DANFE na tela"
-                    className="h-8 w-8 rounded-lg text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-950/50 transition-all duration-200 active:scale-95"
-                  >
-                    {danfeLoading ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Printer className="h-4 w-4" />
-                    )}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p>Imprimir DANFE</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <>
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      disabled={danfeLoading}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void openDanfePreview(
+                          order.id,
+                          order.omie_numero_nf || order.numero || String(order.id)
+                        );
+                      }}
+                      aria-label={`Imprimir DANFE do pedido ${order.numero || order.id}`}
+                      title="Imprimir DANFE na tela"
+                      className="h-8 w-8 rounded-lg text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-950/50 transition-all duration-200 active:scale-95"
+                    >
+                      {danfeLoading ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Printer className="h-4 w-4" />
+                      )}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <p>Imprimir DANFE</p>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      disabled={etiquetaLoading}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void openDanfeEtiquetaFromOrder(
+                          order.id,
+                          order.omie_numero_nf || order.numero || String(order.id)
+                        );
+                      }}
+                      aria-label={`Etiqueta DANFE 100x150 do pedido ${order.numero || order.id}`}
+                      title="Etiqueta DANFE Simplificado (100×150mm)"
+                      className="h-8 w-8 rounded-lg text-teal-700 hover:bg-teal-100 dark:text-teal-300 dark:hover:bg-teal-950/50 transition-all duration-200 active:scale-95"
+                    >
+                      {etiquetaLoading ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Tag className="h-4 w-4" />
+                      )}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <p>Etiqueta DANFE (100×150)</p>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            </>
           )}
 
           <DropdownMenu>

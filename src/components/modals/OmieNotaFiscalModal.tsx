@@ -21,6 +21,7 @@ import {
   Printer,
   RefreshCw,
   Search,
+  Tag,
 } from 'lucide-react';
 import { OrderWithItems } from '@/types';
 import { api } from '@/services/api';
@@ -67,11 +68,13 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
   const { toast } = useToast();
   const {
     danfeLoading,
+    etiquetaLoading,
     danfePreviewOpen,
     danfePdfBlob,
     danfeTitle,
     danfeFilename,
     openDanfePreview,
+    openDanfeEtiquetaDirect,
     closeDanfePreview,
   } = useOmieDanfePrint();
   const [loading, setLoading] = useState(false);
@@ -94,6 +97,7 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
   const [itens, setItens] = useState<OmieNotaFiscalPreview['itens']>([]);
   const [valorFrete, setValorFrete] = useState('0');
   const [dadosAdicionais, setDadosAdicionais] = useState('');
+  const [numeroPedidoCliente, setNumeroPedidoCliente] = useState('');
   const [faturarAgora, setFaturarAgora] = useState(false);
   const [camposFaltantes, setCamposFaltantes] = useState<string[]>([]);
   const [omieProdutos, setOmieProdutos] = useState<OmieProduto[]>([]);
@@ -176,6 +180,9 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
         setValorFrete(String(prev.valor_frete ?? 0));
         setTransporte(baseTr);
         setDadosAdicionais(prev.dados_adicionais_nf || '');
+        setNumeroPedidoCliente(
+          prev.numero_pedido_cliente || prev.pedido_numero || order.numero || String(order.id)
+        );
         setFaturarAgora(Boolean(prev.auto_faturar_default));
         setCamposFaltantes(prev.campos_faltantes || []);
       })
@@ -217,6 +224,7 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
         valor_frete: freteNum,
         transporte,
         dados_adicionais_nf: dadosAdicionais,
+        numero_pedido_cliente: numeroPedidoCliente.trim().slice(0, 30),
       });
       setNfStatus(updated);
       setCamposFaltantes([]);
@@ -382,6 +390,47 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
                   )}
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
+                  {(isFaturada || nfStatus.numero_nf || nfStatus.chave_nfe) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={etiquetaLoading}
+                      onClick={() =>
+                        void openDanfeEtiquetaDirect({
+                          numeroNf: nfStatus.numero_nf,
+                          chaveNfe: nfStatus.chave_nfe,
+                          pedidoNumero: numeroPedidoCliente || order?.numero || String(order?.id || ''),
+                          destinatario: {
+                            nome: clienteFiscal.nome,
+                            cpfCnpj: clienteFiscal.cpf_cnpj,
+                            inscricaoEstadual: clienteFiscal.inscricao_estadual,
+                            endereco: clienteFiscal.endereco,
+                            numero: clienteFiscal.numero,
+                            bairro: clienteFiscal.bairro,
+                            cidade: clienteFiscal.cidade,
+                            estado: clienteFiscal.estado,
+                            cep: clienteFiscal.cep,
+                            telefone: clienteFiscal.telefone,
+                          },
+                          transporte: {
+                            formaEnvio: transporte.forma_envio_pedido,
+                            quantidadeVolumes: transporte.quantidade_volumes,
+                            especieVolumes: transporte.especie_volumes,
+                            pesoBruto: transporte.peso_bruto,
+                          },
+                        })
+                      }
+                      className="h-7 text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                    >
+                      {etiquetaLoading ? (
+                        <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                      ) : (
+                        <Tag className="h-3 w-3 mr-1" />
+                      )}
+                      Etiqueta 100×150
+                    </Button>
+                  )}
                   {(isFaturada || nfStatus.link_danfe) && order?.id && (
                     <Button
                       type="button"
@@ -794,6 +843,20 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
             {/* Frete, Observações e Resumo */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-2 space-y-2">
+                <div className="space-y-1">
+                  <Label htmlFor="omie-num-ped-cli" className="text-xs">
+                    Nº Pedido do Cliente no Omie (xPed)
+                  </Label>
+                  <Input
+                    id="omie-num-ped-cli"
+                    maxLength={30}
+                    value={numeroPedidoCliente}
+                    onChange={(e) => setNumeroPedidoCliente(e.target.value)}
+                    placeholder="Ex.: 000123"
+                    className="h-8 text-xs"
+                    disabled={isFaturada}
+                  />
+                </div>
                 <Label htmlFor="omie-obs" className="text-xs">Dados adicionais na NF-e</Label>
                 <Textarea
                   id="omie-obs"
