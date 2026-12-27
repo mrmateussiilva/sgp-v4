@@ -8,6 +8,8 @@ import {
     BarChart,
     FileText,
     Package,
+    Palette,
+    Printer,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { isTauri } from '@/utils/isTauri';
@@ -36,6 +38,8 @@ export function BottomNavBar() {
     ];
 
     const moreItems = [
+        { path: '/dashboard/painel-designers', label: 'Painel Designers', icon: Palette },
+        { path: '/dashboard/producao-maquinas', label: 'Produção', icon: Printer },
         { path: '/dashboard/relatorios-envios', label: 'Envios', icon: Truck },
         { path: '/dashboard/expedicao', label: 'Expedição', icon: Package },
         { path: '/dashboard/painel-desempenho', label: 'Desempenho', icon: BarChart, adminOnly: true },
@@ -54,7 +58,7 @@ export function BottomNavBar() {
                             key={path}
                             to={path}
                             className={cn(
-                                'flex flex-col items-center justify-center gap-1 w-full h-full transition-colors',
+                                'flex flex-col items-center justify-center gap-1 w-full h-full transition-all active:scale-95',
                                 active ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
                             )}
                         >

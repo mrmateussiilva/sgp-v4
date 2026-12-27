@@ -29,37 +29,40 @@ export const parseMonetary = (value: unknown): MonetaryValue => {
         const trimmed = value.trim();
         if (!trimmed) return 0;
 
-        // Remove formatação brasileira
-        let normalized = trimmed;
+        // Remove formatação monetária (R$, $, espaços)
+        let normalized = trimmed.replace(/R\$/gi, '').replace(/\$/g, '').trim();
 
-        // Se tem vírgula E ponto, é formato brasileiro: remove pontos e converte vírgula
-        if (trimmed.includes(',') && trimmed.includes('.')) {
-            normalized = trimmed.replace(/\./g, '').replace(',', '.');
+        // Se tem vírgula E ponto, verifica qual aparece por último (separador decimal)
+        if (normalized.includes(',') && normalized.includes('.')) {
+            if (normalized.lastIndexOf('.') > normalized.lastIndexOf(',')) {
+                // Formato US/misto: 1,500.00 -> remove vírgula (milhar), mantém ponto (decimal)
+                normalized = normalized.replace(/,/g, '');
+            } else {
+                // Formato BR: 1.500,00 -> remove pontos (milhar), converte vírgula (decimal)
+                normalized = normalized.replace(/\./g, '').replace(',', '.');
+            }
         }
         // Se tem apenas vírgula, é formato brasileiro: converte para ponto decimal
-        else if (trimmed.includes(',')) {
-            normalized = trimmed.replace(',', '.');
+        else if (normalized.includes(',')) {
+            normalized = normalized.replace(',', '.');
         }
         // Se tem apenas ponto, precisa detectar se é separador de milhar ou decimal
-        else if (trimmed.includes('.')) {
+        else if (normalized.includes('.')) {
             // Conta quantos pontos tem
-            const dotCount = (trimmed.match(/\./g) || []).length;
+            const dotCount = (normalized.match(/\./g) || []).length;
 
             if (dotCount === 1) {
                 // Um único ponto: se tem exatamente 3 dígitos após o ponto (ex: 1.500), é milhar brasileiro
-                const parts = trimmed.split('.');
+                const parts = normalized.split('.');
                 const afterDot = parts[1];
 
                 if (afterDot.length === 3) {
                     // Separador de milhar brasileiro: 1.500 -> 1500
-                    normalized = trimmed.replace(/\./g, '');
-                } else {
-                    // Padrão decimal (ex: 12.5, 50.50, 1500.00, 0.75)
-                    normalized = trimmed;
+                    normalized = normalized.replace(/\./g, '');
                 }
             } else {
                 // Múltiplos pontos: separadores de milhar (1.234.567)
-                normalized = trimmed.replace(/\./g, '');
+                normalized = normalized.replace(/\./g, '');
             }
         }
         // Se não tem nem vírgula nem ponto, já está normalizado
@@ -84,7 +87,34 @@ export const parseMonetary = (value: unknown): MonetaryValue => {
  * roundToTwoDecimals(123.4)     // 123.40
  */
 export const roundToTwoDecimals = (value: number): number => {
-    return Math.round(value * 100) / 100;
+    if (!Number.isFinite(value)) return 0;
+    const sign = value < 0 ? -1 : 1;
+    const abs = Math.abs(value);
+    const shifted = Number(`${abs}e+2`);
+    if (Number.isFinite(shifted)) {
+        const rounded = Number(`${Math.round(shifted)}e-2`);
+        return rounded === 0 ? 0 : sign * rounded;
+    }
+    return sign * (Math.round((abs + Number.EPSILON) * 100) / 100);
+};
+
+/** Converte valor em reais para centavos inteiros (evita deriva de ponto flutuante). */
+export const toCents = (value: number): number => {
+    if (!Number.isFinite(value)) return 0;
+    const sign = value < 0 ? -1 : 1;
+    const abs = Math.abs(value);
+    const shifted = Number(`${abs}e+2`);
+    if (Number.isFinite(shifted)) {
+        const cents = Math.round(shifted);
+        return cents === 0 ? 0 : sign * cents;
+    }
+    return sign * Math.round((abs + Number.EPSILON) * 100);
+};
+
+/** Converte centavos inteiros de volta para reais (2 casas decimais). */
+export const fromCents = (cents: number): number => {
+    if (!Number.isFinite(cents)) return 0;
+    return Math.round(cents) / 100;
 };
 
 /**
@@ -151,8 +181,8 @@ export const isValidMonetary = (value: unknown): boolean => {
  * sumMonetary([])                  // 0
  */
 export const sumMonetary = (...values: number[]): MonetaryValue => {
-    const sum = values.reduce((acc, val) => acc + val, 0);
-    return roundToTwoDecimals(sum);
+    const totalCents = values.reduce((acc, val) => acc + toCents(val), 0);
+    return fromCents(totalCents);
 };
 
 /**

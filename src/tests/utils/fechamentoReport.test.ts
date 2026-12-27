@@ -1074,5 +1074,120 @@ describe('fechamentoReport', () => {
       // Serviço = 100 + 100 + 50 (ajuste) = 250
       expect(result.total.valor_servico).toBe(250);
     });
+
+    it('deve corrigir subtotal divergente usando valor_unitario quando unit_price estiver ausente', () => {
+      const orders: OrderWithItems[] = [
+        {
+          id: 501,
+          numero: '501',
+          cliente: 'Cliente Subtotal',
+          status: OrderStatus.Concluido,
+          data_entrada: '2025-01-10',
+          data_entrega: '2025-01-12',
+          valor_frete: '0',
+          items: [
+            {
+              id: 1,
+              quantity: 2,
+              unit_price: 0,
+              valor_unitario: '50,00',
+              subtotal: 50, // Salvo errado como unitário em vez de 100
+              designer: 'A',
+              vendedor: 'V',
+              id_order: 501,
+            } as any,
+          ],
+        } as OrderWithItems,
+      ];
+
+      const result = generateFechamentoReport(orders, {
+        report_type: 'analitico_designer_cliente',
+        date_mode: 'entrega',
+      });
+
+      expect(result.total.valor_servico).toBe(100);
+    });
+
+    it('não deve gerar valor_servico negativo em pedido sem itens usando valor_total', () => {
+      const orders: OrderWithItems[] = [
+        {
+          id: 502,
+          numero: '502',
+          cliente: 'Cliente Sem Itens',
+          status: OrderStatus.Concluido,
+          data_entrada: '2025-01-10',
+          data_entrega: '2025-01-12',
+          valor_frete: '50,00',
+          valor_total: '150,00',
+          items: [],
+        } as any,
+      ];
+
+      const result = generateFechamentoReport(orders, {
+        report_type: 'analitico_designer_cliente',
+        date_mode: 'entrega',
+      });
+
+      expect(result.total.valor_frete).toBe(50);
+      expect(result.total.valor_servico).toBe(100);
+    });
+
+    it('deve propagar orderDesconto nas linhas para recálculo de desconto na tabela', () => {
+      const orders: OrderWithItems[] = [
+        {
+          id: 503,
+          numero: '503',
+          cliente: 'Cliente Desconto',
+          status: OrderStatus.Concluido,
+          data_entrada: '2025-01-10',
+          data_entrega: '2025-01-12',
+          valor_frete: '0',
+          total_value: 80, // 100 de serviço - 20 de desconto
+          items: [
+            { id: 1, subtotal: 100, quantity: 1, unit_price: 100, designer: 'A', vendedor: 'V', id_order: 503 },
+          ],
+        } as OrderWithItems,
+      ];
+
+      const result = generateFechamentoReport(orders, {
+        report_type: 'analitico_designer_cliente',
+        date_mode: 'entrega',
+      });
+
+      expect(result.total.desconto).toBe(20);
+      expect(result.total.valor_liquido).toBe(80);
+      const firstRow = result.groups[0].subgroups![0].rows![0];
+      expect(firstRow.orderDesconto).toBe(20);
+    });
+
+    it('deve distribuir frete proporcional sem perder 1 centavo no arredondamento', () => {
+      const orders: OrderWithItems[] = [
+        {
+          id: 504,
+          numero: '504',
+          cliente: 'Cliente Centavos',
+          status: OrderStatus.Concluido,
+          data_entrada: '2025-01-10',
+          data_entrega: '2025-01-12',
+          valor_frete: '10,00',
+          items: [
+            { id: 1, subtotal: 33.33, quantity: 1, unit_price: 33.33, designer: 'A', vendedor: 'V', id_order: 504 },
+            { id: 2, subtotal: 33.33, quantity: 1, unit_price: 33.33, designer: 'B', vendedor: 'V', id_order: 504 },
+            { id: 3, subtotal: 33.34, quantity: 1, unit_price: 33.34, designer: 'C', vendedor: 'V', id_order: 504 },
+          ],
+        } as OrderWithItems,
+      ];
+
+      const result = generateFechamentoReport(orders, {
+        report_type: 'sintetico_designer',
+        date_mode: 'entrega',
+        frete_distribution: 'proporcional',
+      });
+
+      const somaFretes = result.groups.reduce((acc, g) => acc + g.subtotal.valor_frete, 0);
+      expect(somaFretes).toBe(10);
+      expect(result.total.valor_frete).toBe(10);
+      expect(result.total.valor_servico).toBe(100);
+    });
   });
 });
