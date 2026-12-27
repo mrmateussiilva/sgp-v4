@@ -1093,6 +1093,29 @@ export const ordersApi = {
         return response.data;
     },
 
+    getOmieNfDanfePdf: async (orderId: number): Promise<Blob> => {
+        requireSessionToken();
+        const response = await apiClient.get<Blob>(`/pedidos/${orderId}/omie-nf/danfe`, {
+            responseType: 'blob',
+            timeout: 30000,
+        });
+        return response.data;
+    },
+
+    getOmieNfPermissoes: async (): Promise<{ allowed_setores: string[]; can_emitir_nf: boolean }> => {
+        requireSessionToken();
+        const response = await apiClient.get<{ allowed_setores: string[]; can_emitir_nf: boolean }>('/pedidos/omie/permissoes');
+        return response.data;
+    },
+
+    updateOmieNfPermissoes: async (allowed_setores: string[]): Promise<{ allowed_setores: string[] }> => {
+        requireSessionToken();
+        const response = await apiClient.patch<{ allowed_setores: string[] }>('/pedidos/omie/permissoes', {
+            allowed_setores,
+        });
+        return response.data;
+    },
+
     getOmieProdutos: async (): Promise<OmieProdutosResponse> => {
         requireSessionToken();
         const response = await apiClient.get<OmieProdutosResponse>('/pedidos/omie/produtos');

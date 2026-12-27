@@ -925,6 +925,29 @@ export default function OrderList() {
   };
 
   const [omieNfOrder, setOmieNfOrder] = useState<OrderWithItems | null>(null);
+  const [canEmitirNf, setCanEmitirNf] = useState<boolean>(Boolean(isAdmin));
+
+  useEffect(() => {
+    let active = true;
+    if (isAdmin) {
+      setCanEmitirNf(true);
+    }
+    if (typeof api.getOmieNfPermissoes === 'function') {
+      api
+        .getOmieNfPermissoes()
+        .then((res) => {
+          if (active && typeof res?.can_emitir_nf === 'boolean') {
+            setCanEmitirNf(res.can_emitir_nf);
+          }
+        })
+        .catch(() => {
+          if (active) setCanEmitirNf(Boolean(isAdmin));
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [isAdmin]);
 
   const handleCreateReplacementClick = (order: OrderWithItems) => {
     openReplacementModal(order);
@@ -3251,6 +3274,7 @@ export default function OrderList() {
                                   handleDuplicateClick={handleDuplicateClick}
                                   handleCreateReplacementClick={handleCreateReplacementClick}
                                   handleEmitirNfClick={handleEmitirNfClick}
+                                  canEmitirNf={canEmitirNf}
                                   handleDeleteClick={handleDeleteClick}
                                   handleStatusClick={handleStatusClick}
                                   setSelectedOrder={setSelectedOrder}

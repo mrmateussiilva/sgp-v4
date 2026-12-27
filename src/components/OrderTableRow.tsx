@@ -13,6 +13,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { PrintPreviewModal } from './PrintPreviewModal';
+import { useOmieDanfePrint } from '@/hooks/useOmieDanfePrint';
 import { EditingIndicator } from './EditingIndicator';
 import { OrderWithItems } from '../types';
 import { formatTimeHHmm, formatDateForDisplay } from '@/utils/date';
@@ -28,8 +30,8 @@ import {
   FileText,
   Printer,
   MoreHorizontal,
-  ExternalLink,
   Receipt,
+  Loader2,
 } from 'lucide-react';
 
 interface OrderTableRowProps {
@@ -52,6 +54,7 @@ interface OrderTableRowProps {
   handleDuplicateClick: (order: OrderWithItems) => void;
   handleCreateReplacementClick: (order: OrderWithItems) => void;
   handleEmitirNfClick?: (order: OrderWithItems) => void;
+  canEmitirNf?: boolean;
   handleDeleteClick: (orderId: number) => void;
   handleStatusClick: (pedidoId: number, campo: string, valorAtual: boolean, nomeSetor: string) => void;
   handleQuickShare?: (order: OrderWithItems) => void;
@@ -81,6 +84,7 @@ const OrderTableRowComponent = (props: OrderTableRowProps) => {
     handleDuplicateClick,
     handleCreateReplacementClick,
     handleEmitirNfClick,
+    canEmitirNf = true,
     handleDeleteClick,
     handleStatusClick,
 
@@ -90,6 +94,16 @@ const OrderTableRowComponent = (props: OrderTableRowProps) => {
 
 
 
+
+  const {
+    danfeLoading,
+    danfePreviewOpen,
+    danfePdfBlob,
+    danfeTitle,
+    danfeFilename,
+    openDanfePreview,
+    closeDanfePreview,
+  } = useOmieDanfePrint();
 
   const urgency = getOrderUrgency(order.data_entrega ?? null);
   const isOverdue = urgency.type === 'overdue';
@@ -117,6 +131,7 @@ const OrderTableRowComponent = (props: OrderTableRowProps) => {
   );
 
   return (
+    <>
     <TableRow
       key={order.id}
       className={cn(rowClassName, "group/row")}
@@ -624,7 +639,7 @@ const OrderTableRowComponent = (props: OrderTableRowProps) => {
             </Tooltip>
           </TooltipProvider>
 
-          {handleEmitirNfClick && (
+          {handleEmitirNfClick && canEmitirNf && (
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -671,29 +686,34 @@ const OrderTableRowComponent = (props: OrderTableRowProps) => {
             </TooltipProvider>
           )}
 
-          {order.omie_nf_status === 'faturada' && order.omie_link_danfe && (
+          {order.omie_nf_status === 'faturada' && (
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
                     size="icon"
                     variant="ghost"
-                    asChild
+                    disabled={danfeLoading}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void openDanfePreview(
+                        order.id,
+                        order.omie_numero_nf || order.numero || String(order.id)
+                      );
+                    }}
+                    aria-label={`Imprimir DANFE do pedido ${order.numero || order.id}`}
+                    title="Imprimir DANFE na tela"
                     className="h-8 w-8 rounded-lg text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-950/50 transition-all duration-200 active:scale-95"
                   >
-                    <a
-                      href={order.omie_link_danfe}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Abrir DANFE do pedido ${order.numero || order.id}`}
-                      title="Abrir / Imprimir DANFE"
-                    >
-                      <ExternalLink className="h-4 w-4" />
-                    </a>
+                    {danfeLoading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Printer className="h-4 w-4" />
+                    )}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>
-                  <p>Abrir / Imprimir DANFE</p>
+                  <p>Imprimir DANFE</p>
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>
@@ -743,6 +763,14 @@ const OrderTableRowComponent = (props: OrderTableRowProps) => {
         </div>
       </TableCell>
     </TableRow>
+    <PrintPreviewModal
+      isOpen={danfePreviewOpen}
+      onClose={closeDanfePreview}
+      pdfBlob={danfePdfBlob}
+      title={danfeTitle}
+      filename={danfeFilename}
+    />
+    </>
   );
 
 };
@@ -759,6 +787,7 @@ export const OrderTableRow = React.memo(OrderTableRowComponent, (prevProps, next
     prevProps.isAdmin === nextProps.isAdmin &&
     prevProps.canToggleConferencia === nextProps.canToggleConferencia &&
     prevProps.canToggleImpressao === nextProps.canToggleImpressao &&
+    prevProps.canEmitirNf === nextProps.canEmitirNf &&
     prevProps.selectedOrderIdsForPrint.includes(prevProps.order.id) === nextProps.selectedOrderIdsForPrint.includes(nextProps.order.id) &&
     prevProps.printedOrderIds.has(prevProps.order.id) === nextProps.printedOrderIds.has(nextProps.order.id)
   );
