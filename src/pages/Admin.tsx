@@ -1,17 +1,38 @@
 import { useEffect, useState } from 'react';
-import { Package, Palette, Users, Truck, CreditCard, Settings, FileText, Monitor, Zap, Database, Repeat, ShieldCheck } from 'lucide-react';
+import { Package, Palette, Users, Truck, CreditCard, Settings, FileText, Monitor, Zap, Database, Repeat, ShieldCheck, Receipt, Loader2 } from 'lucide-react';
 import { reposicoesApi } from '@/api/endpoints/reposicoes';
 import { auditApi } from '@/api/endpoints/audit';
 import { resourcesApi } from '@/api/endpoints/resources';
+import { api } from '@/services/api';
+import { useToast } from '@/hooks/use-toast';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Button } from '@/components/ui/button';
 import type { MaterialStockSummary } from '@/api/types';
 import { AdminStatusBanner } from '@/components/admin/AdminStatusBanner';
 import { AdminModuleSection } from '@/components/admin/AdminModuleSection';
 import { AdminModule } from '@/components/admin/AdminModuleCard';
 
+const NF_SETORES_OPTIONS = [
+  { value: 'admin', label: 'Administração' },
+  { value: 'financeiro', label: 'Financeiro' },
+  { value: 'vendas', label: 'Vendas' },
+  { value: 'conferencia', label: 'Conferência' },
+  { value: 'expedicao', label: 'Expedição' },
+  { value: 'impressao', label: 'Impressão' },
+  { value: 'costura', label: 'Costura' },
+  { value: 'designer', label: 'Designer' },
+  { value: 'geral', label: 'Geral' },
+] as const;
+
 export default function Admin() {
+  const { toast } = useToast();
   const [reposicoes, setReposicoes] = useState<{ abertas: number; atrasadas: number } | null>(null);
   const [auditFailures, setAuditFailures] = useState<number | null>(null);
   const [materialSummary, setMaterialSummary] = useState<MaterialStockSummary | null>(null);
+  const [nfAllowedSetores, setNfAllowedSetores] = useState<string[]>(['admin', 'financeiro']);
+  const [nfPermLoading, setNfPermLoading] = useState(false);
+  const [nfPermSaving, setNfPermSaving] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -35,10 +56,54 @@ export default function Admin() {
         })
         .catch(() => {});
     }
+    if (typeof api?.getOmieNfPermissoes === 'function') {
+      setNfPermLoading(true);
+      api
+        .getOmieNfPermissoes()
+        .then((res) => {
+          if (active && Array.isArray(res?.allowed_setores)) {
+            setNfAllowedSetores(res.allowed_setores);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (active) setNfPermLoading(false);
+        });
+    }
     return () => {
       active = false;
     };
   }, []);
+
+  const handleToggleNfSetor = (setor: string, checked: boolean) => {
+    setNfAllowedSetores((prev) => {
+      if (checked) {
+        return prev.includes(setor) ? prev : [...prev, setor];
+      }
+      return prev.filter((s) => s !== setor);
+    });
+  };
+
+  const handleSaveNfPermissoes = async () => {
+    if (nfPermSaving) return;
+    setNfPermSaving(true);
+    try {
+      const res = await api.updateOmieNfPermissoes(nfAllowedSetores);
+      setNfAllowedSetores(res.allowed_setores);
+      toast({
+        title: 'Permissões de NF-e atualizadas',
+        description: 'Os setores autorizados a emitir notas fiscais foram salvos.',
+      });
+    } catch {
+      toast({
+        title: 'Erro ao salvar permissões',
+        description: 'Não foi possível atualizar os setores autorizados.',
+        variant: 'destructive',
+      });
+    } finally {
+      setNfPermSaving(false);
+    }
+  };
 
   const materiaisAlertCount = (materialSummary?.zerados ?? 0) + (materialSummary?.abaixo_minimo ?? 0);
   const materiaisStats = !materialSummary
@@ -199,6 +264,58 @@ export default function Admin() {
         <div className="border-t border-muted/30" />
         <AdminModuleSection title="Sistema" modules={systemModules} />
       </div>
+
+      <Card className="border-slate-200 shadow-sm mt-6">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base font-bold flex items-center gap-2">
+            <Receipt className="h-4 w-4 text-emerald-600" />
+            Permissões de Emissão de Nota Fiscal (Omie)
+          </CardTitle>
+          <CardDescription>
+            Escolha quais setores podem emitir/faturar NF-e pelos pedidos. Administradores sempre têm permissão.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {nfPermLoading ? (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Carregando permissões...
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                {NF_SETORES_OPTIONS.map((opt) => {
+                  const checked = nfAllowedSetores.includes(opt.value);
+                  return (
+                    <label
+                      key={opt.value}
+                      className="flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm font-medium cursor-pointer hover:bg-slate-50"
+                    >
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={(val) => handleToggleNfSetor(opt.value, val === true)}
+                        aria-label={`Permitir emissão de NF-e para ${opt.label}`}
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void handleSaveNfPermissoes()}
+                  disabled={nfPermSaving}
+                >
+                  {nfPermSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                  Salvar Permissões NF-e
+                </Button>
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
 
     </div>
   );

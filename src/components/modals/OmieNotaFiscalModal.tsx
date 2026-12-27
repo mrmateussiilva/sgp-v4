@@ -18,6 +18,7 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  Printer,
   RefreshCw,
   Search,
 } from 'lucide-react';
@@ -26,6 +27,8 @@ import { api } from '@/services/api';
 import type { OmieNotaFiscalPreview, OmieNotaFiscalStatus, OmieProduto } from '@/api/endpoints/orders';
 import type { OmieClienteResumo } from '@/api/endpoints/customers';
 import { useToast } from '@/hooks/use-toast';
+import { PrintPreviewModal } from '@/components/PrintPreviewModal';
+import { useOmieDanfePrint } from '@/hooks/useOmieDanfePrint';
 
 const TIPO_OMIE_PREFIX: Record<string, string> = {
   painel: 'p01',
@@ -62,6 +65,15 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
   onStatusUpdated,
 }) => {
   const { toast } = useToast();
+  const {
+    danfeLoading,
+    danfePreviewOpen,
+    danfePdfBlob,
+    danfeTitle,
+    danfeFilename,
+    openDanfePreview,
+    closeDanfePreview,
+  } = useOmieDanfePrint();
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [consulting, setConsulting] = useState(false);
@@ -327,6 +339,7 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
   const isFaturada = nfStatus?.status === 'faturada';
 
   return (
+    <>
     <Dialog open={isOpen} onOpenChange={(open) => !open && !submitting && onClose()}>
       <DialogContent className="sm:max-w-[780px] w-[calc(100vw-2rem)] max-h-[90vh] flex flex-col overflow-hidden">
         <DialogHeader>
@@ -368,12 +381,31 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
                     <p className="font-mono text-[10px] mt-0.5">Chave: {nfStatus.chave_nfe}</p>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {(isFaturada || nfStatus.link_danfe) && order?.id && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="default"
+                      disabled={danfeLoading}
+                      onClick={() =>
+                        void openDanfePreview(order.id, nfStatus.numero_nf || order.numero || String(order.id))
+                      }
+                      className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700"
+                    >
+                      {danfeLoading ? (
+                        <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                      ) : (
+                        <Printer className="h-3 w-3 mr-1" />
+                      )}
+                      Imprimir DANFE
+                    </Button>
+                  )}
                   {nfStatus.link_danfe && (
                     <Button type="button" size="sm" variant="outline" asChild className="h-7 text-xs">
                       <a href={nfStatus.link_danfe} target="_blank" rel="noopener noreferrer">
                         <ExternalLink className="h-3 w-3 mr-1" />
-                        Abrir / Imprimir DANFE
+                        Link Externo
                       </a>
                     </Button>
                   )}
@@ -830,6 +862,14 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <PrintPreviewModal
+      isOpen={danfePreviewOpen}
+      onClose={closeDanfePreview}
+      pdfBlob={danfePdfBlob}
+      title={danfeTitle}
+      filename={danfeFilename}
+    />
+  </>
   );
 };
 
