@@ -1,15 +1,15 @@
 {
-  "version": "1.6.3",
+  "version": "1.6.4",
   "notes": "",
-  "pub_date": "2026-12-21T16:53:10.411Z",
+  "pub_date": "2026-12-27T03:23:38.428Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTG5QazNFOTVSY2tUNTVPOVdPR01kR1hobThDNmNLd01EMTJpWGRGRHlLLzJDZVNGU21WWVlZSnFOOWlxbWVtVnd4VFdOa2MrSm8ySmNaZzdQZUtkbHBBNi9UMXlOZXdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODcxOTg2CWZpbGU6U0dQIC0gU2lzdGVtYSBkZSBHZXJlbmNpYW1lbnRvIGRlIFBlZGlkb3NfMS42LjNfeDY0X2VuLVVTLm1zaQpRTHh4REczbkpEWkQ2SGJCQi9JSzl4enNjL1NBSGY5RG52NTJNL1UxbnowcU5FN09TR1dpb1lLVmRRVUpSZEtyM1VqT1FGT1hEZXJhWEl0UWptQ2FEdz09Cg==",
-      "url": "https://github.com/mrmateussiilva/sgp-v4/releases/download/v1.6.3/SGP.-.Sistema.de.Gerenciamento.de.Pedidos_1.6.3_x64_en-US.msi"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTG5QazNFOTVSY2dnY1N2SXZ6WnFMMGZzWWV0Tjd3WURHYS9WNUF4Um01NFdZQVUwRGNLcWRZemZ1SStyR2JBTjBCQitIdVZxYWJtOVZOZGF1eU1OaENMZ1h4RGZSU0FrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzQxODE0CWZpbGU6U0dQIC0gU2lzdGVtYSBkZSBHZXJlbmNpYW1lbnRvIGRlIFBlZGlkb3NfMS42LjRfeDY0X2VuLVVTLm1zaQpVSFppaDhyblFNVVZhT0UzeWc0dGdtSFFxeFVpa2MrOWNrZFpZbHJuOUNnRE53TGoxQ0NqM21aMVBVOXczTGNOVnBYeFlaNDlmVUU0bTlEQVJjY1dBdz09Cg==",
+      "url": "https://github.com/mrmateussiilva/sgp-v4/releases/download/v1.6.4/SGP.-.Sistema.de.Gerenciamento.de.Pedidos_1.6.4_x64_en-US.msi"
     },
     "windows-x86_64-msi": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTG5QazNFOTVSY2tUNTVPOVdPR01kR1hobThDNmNLd01EMTJpWGRGRHlLLzJDZVNGU21WWVlZSnFOOWlxbWVtVnd4VFdOa2MrSm8ySmNaZzdQZUtkbHBBNi9UMXlOZXdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODcxOTg2CWZpbGU6U0dQIC0gU2lzdGVtYSBkZSBHZXJlbmNpYW1lbnRvIGRlIFBlZGlkb3NfMS42LjNfeDY0X2VuLVVTLm1zaQpRTHh4REczbkpEWkQ2SGJCQi9JSzl4enNjL1NBSGY5RG52NTJNL1UxbnowcU5FN09TR1dpb1lLVmRRVUpSZEtyM1VqT1FGT1hEZXJhWEl0UWptQ2FEdz09Cg==",
-      "url": "https://github.com/mrmateussiilva/sgp-v4/releases/download/v1.6.3/SGP.-.Sistema.de.Gerenciamento.de.Pedidos_1.6.3_x64_en-US.msi"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTG5QazNFOTVSY2dnY1N2SXZ6WnFMMGZzWWV0Tjd3WURHYS9WNUF4Um01NFdZQVUwRGNLcWRZemZ1SStyR2JBTjBCQitIdVZxYWJtOVZOZGF1eU1OaENMZ1h4RGZSU0FrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzQxODE0CWZpbGU6U0dQIC0gU2lzdGVtYSBkZSBHZXJlbmNpYW1lbnRvIGRlIFBlZGlkb3NfMS42LjRfeDY0X2VuLVVTLm1zaQpVSFppaDhyblFNVVZhT0UzeWc0dGdtSFFxeFVpa2MrOWNrZFpZbHJuOUNnRE53TGoxQ0NqM21aMVBVOXczTGNOVnBYeFlaNDlmVUU0bTlEQVJjY1dBdz09Cg==",
+      "url": "https://github.com/mrmateussiilva/sgp-v4/releases/download/v1.6.4/SGP.-.Sistema.de.Gerenciamento.de.Pedidos_1.6.4_x64_en-US.msi"
     }
   }
 }
