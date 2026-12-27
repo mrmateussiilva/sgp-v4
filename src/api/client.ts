@@ -1,10 +1,16 @@
-import axios, { AxiosError, AxiosInstance } from 'axios';
+import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { applyTauriAdapter, setAdapterFallbackBaseUrl } from '../services/tauriAxiosAdapter';
 import { logger } from '../utils/logger';
 import { useAuthStore } from '../store/authStore';
 
 // Endpoints para verificação de conexão (sem autenticação)
 const STATUS_ENDPOINTS = ['/health'];
+const RETRY_DELAYS_MS = [400, 1000];
+const TRANSIENT_STATUS_CODES = new Set([502, 503, 504]);
+
+interface RetryableRequestConfig extends InternalAxiosRequestConfig {
+  __retryCount?: number;
+}
 
 let API_BASE_URL = '';
 let authToken: string | null = null;
@@ -62,7 +68,36 @@ apiClient.interceptors.request.use((config) => {
 
 apiClient.interceptors.response.use(
   (response) => response,
-  (error: AxiosError) => {
+  async (error: AxiosError) => {
+    const config = error.config as RetryableRequestConfig | undefined;
+    const isSilent = config?.headers?.['X-Silent-Request'] === 'true';
+    const skipRetry = config?.headers?.['X-Skip-Retry'] === 'true';
+    const isCancel = axios.isCancel(error);
+    const method = (config?.method || 'get').toLowerCase();
+    const isHealthProbe = Boolean(config?.url?.includes('/health'));
+    const statusCode = error.response?.status;
+    const isTransientFailure = !error.response || (statusCode !== undefined && TRANSIENT_STATUS_CODES.has(statusCode));
+
+    // Retry transparente para GET idempotentes em falhas transitórias antes de sinalizar queda
+    if (
+      config &&
+      method === 'get' &&
+      !isSilent &&
+      !skipRetry &&
+      !isCancel &&
+      !isHealthProbe &&
+      isTransientFailure &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false)
+    ) {
+      const retryCount = config.__retryCount ?? 0;
+      if (retryCount < RETRY_DELAYS_MS.length) {
+        config.__retryCount = retryCount + 1;
+        const delay = RETRY_DELAYS_MS[retryCount];
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        return apiClient.request(config);
+      }
+    }
+
     // Log detalhado para erros 422 (Unprocessable Entity) com headers sanitizados
     if (error.response?.status === 422) {
       const sanitizedHeaders = { ...(error.config?.headers as Record<string, unknown> | undefined) };
@@ -80,11 +115,6 @@ apiClient.interceptors.response.use(
         headers: sanitizedHeaders,
       });
     }
-
-    // Se a requisição tiver o header 'X-Silent-Request', não notificar os listeners globais
-    // Isso evita que falhas em chamadas não essenciais (ex: logout) acionem a tela de fallback
-    const isSilent = error.config?.headers?.['X-Silent-Request'] === 'true';
-    const isCancel = axios.isCancel(error);
 
     // Tratamento global de 401 Unauthorized (sessão expirada / token inválido)
     if (error.response?.status === 401) {

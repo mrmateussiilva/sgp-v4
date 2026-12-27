@@ -1,4 +1,4 @@
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, Suspense, useCallback } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Toaster } from '@/components/ui/toaster';
 import { loadConfig } from '@/utils/config';
@@ -6,7 +6,8 @@ import { normalizeApiUrl, onApiFailure, verifyApiConnection, getApiUrl } from '.
 import { setApiUrl as applyApiUrl } from './services/api';
 import { useAuthStore } from './store/authStore';
 import { ThemeProvider } from './components/ThemeProvider';
-import { Loader2 } from 'lucide-react';
+import { Loader2, WifiOff, RefreshCw, Settings } from 'lucide-react';
+import { ordersSocket } from './lib/realtimeOrders';
 import { useTauriUpdater } from './hooks/useTauriUpdater';
 import { toast } from '@/hooks/use-toast';
 import { isTauri } from './utils/isTauri';
@@ -16,6 +17,7 @@ import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import { ChangelogModal } from './components/ChangelogModal';
 import { logger } from './utils/logger';
 import { UpdateBanner } from './components/UpdateBanner';
+import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 import { CommandPalette } from './components/CommandPalette';
 import { requestNotificationPermission } from './utils/notifications';
 import type { FallbackReason } from './pages/ConfigApi';
@@ -46,6 +48,7 @@ function App() {
   const [apiUrl, setApiUrl] = useState<string | null>(null);
   const [isCheckingConnection, setIsCheckingConnection] = useState(true);
   const [showFallback, setShowFallback] = useState(false);
+  const [isReconnecting, setIsReconnecting] = useState(false);
   const [fallbackReason, setFallbackReason] = useState<FallbackReason>('no_config');
   const [showChangelog, setShowChangelog] = useState(false);
   const [updateVersion, setUpdateVersion] = useState<string>('');
@@ -177,12 +180,11 @@ function App() {
           try {
             await verifyApiConnection(normalizedUrl);
             clearTimeout(safetyTimeoutId);
+            setIsReconnecting(false);
           } catch (error) {
             clearTimeout(safetyTimeoutId);
-            logger.error('API inacessível ao iniciar:', error);
-            setApiUrl(null);
-            setFallbackReason('connection_lost');
-            setShowFallback(true);
+            logger.warn('API inacessível ao iniciar; entrando em modo de reconexão automática:', error);
+            setIsReconnecting(true);
           }
         } else {
           clearTimeout(safetyTimeoutId);
@@ -255,14 +257,13 @@ function App() {
           verifyApiConnection(activeApiUrl)
             .then(() => {
               logger.info('[App] API está acessível na verificação ativa. Desconsiderando falhas pontuais como oscilações temporárias.');
-              failureCount = 0; // Resetar contador
+              failureCount = 0;
+              setIsReconnecting(false);
             })
             .catch((err) => {
-              logger.error('[App] Verificação de conexão ativa falhou. API está realmente inacessível. Redirecionando para fallback.', err);
-              setApiUrl(null);
-              setFallbackReason('connection_lost');
-              setShowFallback(true);
-              failureCount = 0; // Resetar após acionar
+              logger.warn('[App] API temporariamente inacessível. Ativando reconexão automática sem desmontar a tela.', err);
+              setIsReconnecting(true);
+              failureCount = 0;
             });
         } else {
           logger.error('[App] Limite de falhas atingido e sem URL configurada. Redirecionando para fallback.');
@@ -271,21 +272,78 @@ function App() {
           setShowFallback(true);
           failureCount = 0;
         }
-      } else {
-        // Mostrar um aviso discreto se logado
-        if (isAuthenticated) {
-          toast({
-            title: "Instabilidade de conexão",
-            description: "Detectamos falhas ao contatar o servidor. Tentando reconectar...",
-            variant: "destructive",
-          });
-        }
+      } else if (isAuthenticated) {
+        toast({
+          title: "Instabilidade de conexão",
+          description: "Detectamos falhas ao contatar o servidor. Tentando reconectar...",
+          variant: "destructive",
+        });
       }
     });
     return () => {
       unsubscribe();
     };
   }, [isAuthenticated]);
+
+  const attemptReconnect = useCallback(async () => {
+    const targetUrl = apiUrl || getApiUrl();
+    if (!targetUrl) return false;
+    try {
+      await verifyApiConnection(targetUrl);
+      setIsReconnecting(false);
+      ordersSocket.connect();
+      toast({
+        title: 'Conexão restabelecida',
+        description: 'A comunicação com o servidor foi recuperada.',
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, [apiUrl]);
+
+  // Loop automático de reconexão em segundo plano (backoff 2s -> 4s -> 8s -> 15s + eventos online/visible)
+  useEffect(() => {
+    if (!isReconnecting || !apiUrl || showFallback) return;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      const delay = Math.min(2000 * Math.pow(2, attempt), 15000);
+      attempt += 1;
+      timer = setTimeout(async () => {
+        if (cancelled) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          scheduleNext();
+          return;
+        }
+        const ok = await attemptReconnect();
+        if (!ok && !cancelled) {
+          scheduleNext();
+        }
+      }, delay);
+    };
+
+    const handleImmediateRetry = () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void attemptReconnect();
+    };
+
+    scheduleNext();
+    window.addEventListener('online', handleImmediateRetry);
+    document.addEventListener('visibilitychange', handleImmediateRetry);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('online', handleImmediateRetry);
+      document.removeEventListener('visibilitychange', handleImmediateRetry);
+    };
+  }, [isReconnecting, apiUrl, showFallback, attemptReconnect]);
 
   // Listener para eventos de novo pedido (apenas desktop Tauri; web usa WebSocket via API)
   useEffect(() => {
@@ -324,10 +382,13 @@ function App() {
   return (
     <ThemeProvider defaultTheme="light" storageKey="sgp-ui-theme">
       {isCheckingConnection ? (
-        <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="min-h-screen flex items-center justify-center bg-background p-6">
           <div className="text-center space-y-4">
-            <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto" />
-            <p className="text-foreground">Verificando conexão...</p>
+            <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary font-black text-xl tracking-tight mx-auto">
+              SGP
+            </div>
+            <Loader2 className="h-8 w-8 animate-spin text-primary mx-auto" />
+            <p className="text-sm font-medium text-muted-foreground">Conectando ao servidor...</p>
           </div>
         </div>
       ) : (
@@ -351,6 +412,39 @@ function App() {
                 <HashRouter>
                   <div className="flex flex-col h-[100dvh] overflow-hidden">
                     <UpdateBanner />
+                    <PwaUpdatePrompt />
+                    {isReconnecting && (
+                      <div
+                        role="status"
+                        className="bg-amber-600 text-white px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shrink-0 z-50"
+                      >
+                        <div className="flex items-center gap-2">
+                          <WifiOff className="h-4 w-4 shrink-0" />
+                          <span>Conexão perdida com a API. Reconectando automaticamente...</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void attemptReconnect()}
+                            className="inline-flex items-center gap-1 rounded bg-white/20 hover:bg-white/30 px-2.5 py-1 text-[11px] font-bold transition-colors"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            Tentar agora
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFallbackReason('connection_lost');
+                              setShowFallback(true);
+                            }}
+                            className="inline-flex items-center gap-1 rounded bg-black/20 hover:bg-black/30 px-2.5 py-1 text-[11px] font-bold transition-colors"
+                          >
+                            <Settings className="h-3 w-3" />
+                            Configurar API
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     <CommandPalette />
                     <div className="flex-1 flex flex-col relative">
                       <Routes>

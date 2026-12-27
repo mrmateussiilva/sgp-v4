@@ -17,29 +17,20 @@ registerRoute(
   })
 );
 
-// Cache de API (apenas GET e fora de rotas de autenticação) com timeout para falhar rápido se o backend estiver offline
-registerRoute(
-  ({ url, request }) =>
-    request.method === 'GET' &&
-    url.pathname.includes('/api/') &&
-    !url.pathname.includes('/auth/'),
-  new NetworkFirst({
-    cacheName: 'api-cache',
-    networkTimeoutSeconds: 3, // Se não responder em 3s, usa cache (evita hang infinito)
-  })
-);
+// Não cachear rotas de API/auth no Service Worker: evita dados obsoletos e permite detecção real de conectividade.
 
-// Fallback de navegação: se a página não carregar (offline), retorna o index.html
+// Fallback de navegação: timeout curto de 2s para não travar em rede móvel instável
 const navigationRoute = {
   match: ({ request }) => request.mode === 'navigate',
   handler: async ({ event }) => {
     try {
       return await new NetworkFirst({
         cacheName: 'pages-cache',
+        networkTimeoutSeconds: 2,
       }).handle({ event, request: event.request });
     } catch {
       // Se falhar tudo, tenta retornar o index.html do precache
-      return caches.match('/');
+      return (await caches.match('index.html')) || (await caches.match('/'));
     }
   }
 };

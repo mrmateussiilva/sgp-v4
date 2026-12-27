@@ -234,5 +234,13 @@ describe('currency utilities', () => {
             expect(parseMonetary(backendValue1)).toBe(1500);
             expect(parseMonetary(backendValue2)).toBe(1500);
         });
+
+        it('deve evitar erros clássicos de ponto flutuante IEEE-754 e formato misto US', () => {
+            expect(roundToTwoDecimals(1.005)).toBe(1.01);
+            expect(roundToTwoDecimals(35.855)).toBe(35.86);
+            expect(roundToTwoDecimals(-0.001)).toBe(0);
+            expect(parseMonetary('1,500.00')).toBe(1500);
+            expect(sumMonetary(0.1, 0.2)).toBe(0.3);
+        });
     });
 });

@@ -30,6 +30,8 @@ class OrdersWebSocketManager {
   private currentUrl: string | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private pongTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly pongTimeoutMs = 4000;
   private listeners = new Set<MessageListener>();
   private statusListeners = new Set<StatusListener>();
   private status: OrdersSocketStatus = { ...INITIAL_STATUS };
@@ -63,7 +65,6 @@ class OrdersWebSocketManager {
   private handleNetworkOrVisibilityChange(): void {
     if (!this.shouldStayConnected) return;
 
-    const now = Date.now();
     // Se estiver desconectado, tentar reconectar imediatamente
     if (!this.status.isConnected && !this.isConnecting) {
       this.consecutiveFailures = 0;
@@ -71,15 +72,8 @@ class OrdersWebSocketManager {
       this.clearReconnectTimer();
       this.ensureConnection(true);
     } else if (this.status.isConnected && this.socket && this.socket.readyState === WebSocket.OPEN) {
-      // Se estiver conectado, enviar um ping rápido para verificar se a conexão está realmente ativa
-      try {
-        if (import.meta.env.DEV) {
-          logger.debug('⚡ Enviando ping de verificação pós-retorno de visibilidade/rede');
-        }
-        this.socket.send(JSON.stringify({ type: 'ping', timestamp: now }));
-      } catch (e) {
-        this.forceDisconnectForReconnect();
-      }
+      // Se estiver conectado, enviar ping com watchdog de 4s para detectar socket zumbi (half-open)
+      this.sendPingWithWatchdog();
     }
   }
 
@@ -388,6 +382,7 @@ class OrdersWebSocketManager {
     };
 
     this.socket.onmessage = (event) => {
+      this.clearPongTimeout();
       this.updateStatus({
         lastEventAt: Date.now(),
         lastError: undefined,
@@ -486,6 +481,14 @@ class OrdersWebSocketManager {
       return;
     }
 
+    // Se o navegador está offline, aguardar evento 'online' sem desperdiçar tentativas
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.updateStatus({
+        lastError: 'Sem conexão de rede. Aguardando voltar online...',
+      });
+      return;
+    }
+
     this.updateStatus({
       reconnectAttempts: this.status.reconnectAttempts + 1,
     });
@@ -529,6 +532,33 @@ class OrdersWebSocketManager {
     }
   }
 
+  private sendPingWithWatchdog(): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    try {
+      this.socket.send(JSON.stringify({ type: 'ping', timestamp: Date.now() }));
+      this.clearPongTimeout();
+      this.pongTimeoutTimer = setTimeout(() => {
+        this.pongTimeoutTimer = null;
+        if (this.shouldStayConnected && this.status.isConnected) {
+          logger.warn('⚠️ WebSocket: Timeout aguardando pong (socket zumbi). Forçando reconexão...');
+          this.forceDisconnectForReconnect();
+        }
+      }, this.pongTimeoutMs);
+    } catch (error) {
+      logger.warn('Falha ao enviar ping do WebSocket:', error);
+      this.forceDisconnectForReconnect();
+    }
+  }
+
+  private clearPongTimeout(): void {
+    if (this.pongTimeoutTimer) {
+      clearTimeout(this.pongTimeoutTimer);
+      this.pongTimeoutTimer = null;
+    }
+  }
+
   private startPing(): void {
     this.stopPing();
     this.pingTimer = setInterval(() => {
@@ -541,16 +571,13 @@ class OrdersWebSocketManager {
           return;
         }
 
-        try {
-          this.socket.send(JSON.stringify({ type: 'ping', timestamp: now }));
-        } catch (error) {
-          logger.warn('Falha ao enviar ping do WebSocket:', error);
-        }
+        this.sendPingWithWatchdog();
       }
     }, 15000); // 15 segundos para Cloudflare
   }
 
   private stopPing(): void {
+    this.clearPongTimeout();
     if (this.pingTimer) {
       clearInterval(this.pingTimer);
       this.pingTimer = null;

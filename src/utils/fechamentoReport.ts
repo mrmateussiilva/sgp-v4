@@ -6,7 +6,7 @@ import {
   ReportResponse,
   ReportTotals,
 } from '@/types';
-import { parseMonetary, roundToTwoDecimals } from '@/utils/currency';
+import { parseMonetary, roundToTwoDecimals, toCents, fromCents } from '@/utils/currency';
 
 type NormalizedRow = {
   orderId: number;
@@ -21,6 +21,7 @@ type NormalizedRow = {
   descricao: string;
   valorFrete: number;
   valorServico: number;
+  orderDesconto?: number;
 };
 
 const REPORT_TITLES: Record<string, string> = {
@@ -121,12 +122,15 @@ const getSubtotalValue = (orderItem: OrderWithItems['items'][number]): number =>
 
   const quantity = Number.isFinite(rawQuantity) && rawQuantity > 0 ? rawQuantity : 1;
 
+  const numericUnitPrice =
+    typeof orderItem.unit_price === 'number' && Number.isFinite(orderItem.unit_price) && orderItem.unit_price > 0
+      ? orderItem.unit_price
+      : parseCurrencyCached(orderItem.valor_unitario);
+
   // Prioridade 1: Tentar subtotal direto (se já vier calculado do banco/api e for consistente)
   // Nota: Se o subtotal vier errado do banco, as prioridades seguintes tentarão corrigir.
   if (typeof orderItem.subtotal === 'number' && Number.isFinite(orderItem.subtotal) && orderItem.subtotal > 0) {
-    // Verificamos se o subtotal parece correto em relação ao unit_price * quantity
-    // Se houver uma discrepância óbvia e tivermos unit_price, preferimos recalcular
-    const expectedSubtotal = (orderItem.unit_price ?? 0) * quantity;
+    const expectedSubtotal = numericUnitPrice * quantity;
     if (expectedSubtotal > 0 && Math.abs(orderItem.subtotal - expectedSubtotal) > 0.01) {
       return roundToTwoDecimals(expectedSubtotal);
     }
@@ -282,78 +286,60 @@ const computeTotalsFromRows = (
   ordersMap?: Map<number, OrderWithItems>,
   freteDistribution: 'por_pedido' | 'proporcional' | 'proporcional_inteiro' | 'atribuicao_unica' = 'por_pedido'
 ): ReportTotals => {
-  const descontoPorPedido = new Map<number, number>();
-  let totalServico = 0;
-  let totalFrete = 0;
+  const descontoPorPedidoCents = new Map<number, number>();
+  let totalServicoCents = 0;
+  let totalFreteCents = 0;
 
   if (freteDistribution === 'proporcional' || freteDistribution === 'proporcional_inteiro' || freteDistribution === 'atribuicao_unica') {
-    // Quando proporcional ou atribuição única, somar diretamente todos os valores de frete
-    // (no proporcional cada linha tem sua fatia, na única apenas uma linha tem o valor cheio)
     rows.forEach((row) => {
-      totalServico = roundToTwoDecimals(totalServico + row.valorServico);
-      totalFrete = roundToTwoDecimals(totalFrete + row.valorFrete);
+      totalServicoCents += toCents(row.valorServico);
+      totalFreteCents += toCents(row.valorFrete);
 
-      // Calcular desconto apenas uma vez por pedido
-      if (!descontoPorPedido.has(row.orderId) && ordersMap) {
+      if (!descontoPorPedidoCents.has(row.orderId) && ordersMap) {
         const order = ordersMap.get(row.orderId);
         if (order) {
           const desconto = calculateOrderDiscount(order);
           if (desconto > 0) {
-            descontoPorPedido.set(row.orderId, desconto);
+            descontoPorPedidoCents.set(row.orderId, toCents(desconto));
           }
         }
       }
     });
   } else {
-    // Modo 'por_pedido': agrupar por orderId para contar frete apenas uma vez por pedido
-    const fretePorPedido = new Map<number, number>();
+    const fretePorPedidoCents = new Map<number, number>();
 
     rows.forEach((row) => {
-      // Serviços: somar todos (por item)
-      totalServico = roundToTwoDecimals(totalServico + row.valorServico);
+      totalServicoCents += toCents(row.valorServico);
 
-      // Frete: contar apenas uma vez por pedido (usar o primeiro valor encontrado)
-      if (!fretePorPedido.has(row.orderId)) {
-        fretePorPedido.set(row.orderId, row.valorFrete);
+      if (!fretePorPedidoCents.has(row.orderId)) {
+        fretePorPedidoCents.set(row.orderId, toCents(row.valorFrete));
 
-        // Calcular desconto se ordersMap foi fornecido
         if (ordersMap) {
           const order = ordersMap.get(row.orderId);
           if (order) {
             const desconto = calculateOrderDiscount(order);
             if (desconto > 0) {
-              descontoPorPedido.set(row.orderId, desconto);
+              descontoPorPedidoCents.set(row.orderId, toCents(desconto));
             }
           }
         }
       }
     });
 
-    // Somar fretes únicos de cada pedido
-    totalFrete = Array.from(fretePorPedido.values()).reduce(
-      (sum, frete) => roundToTwoDecimals(sum + frete),
-      0
-    );
+    totalFreteCents = Array.from(fretePorPedidoCents.values()).reduce((sum, frete) => sum + frete, 0);
   }
 
-  // Somar descontos únicos de cada pedido
-  const totalDesconto = Array.from(descontoPorPedido.values()).reduce(
-    (sum, desconto) => roundToTwoDecimals(sum + desconto),
-    0
-  );
-
-  // Calcular valor líquido
-  const valorLiquido = roundToTwoDecimals(totalFrete + totalServico - totalDesconto);
+  const totalDescontoCents = Array.from(descontoPorPedidoCents.values()).reduce((sum, d) => sum + d, 0);
+  const valorLiquidoCents = totalFreteCents + totalServicoCents - totalDescontoCents;
 
   const result: ReportTotals = {
-    valor_frete: totalFrete,
-    valor_servico: totalServico,
+    valor_frete: fromCents(totalFreteCents),
+    valor_servico: fromCents(totalServicoCents),
   };
 
-  // Adicionar desconto e valor líquido apenas se houver desconto
-  if (totalDesconto > 0) {
-    result.desconto = totalDesconto;
-    result.valor_liquido = valorLiquido;
+  if (totalDescontoCents > 0) {
+    result.desconto = fromCents(totalDescontoCents);
+    result.valor_liquido = fromCents(valorLiquidoCents);
   }
 
   return result;
@@ -366,6 +352,7 @@ const convertRowsToReportRows = (rows: NormalizedRow[]) =>
     descricao: row.descricao,
     valor_frete: roundToTwoDecimals(row.valorFrete),
     valor_servico: roundToTwoDecimals(row.valorServico),
+    ...(row.orderDesconto && row.orderDesconto > 0 ? { orderDesconto: row.orderDesconto } : {}),
   }));
 
 const createLeafGroup = (
@@ -515,9 +502,13 @@ const buildRowsFromOrder = (
   const ordemDataRef = getOrderReferenceDate(order, dateMode);
   const dataLabel = formatDateLabel(ordemDataRef);
   const valorFreteTotal = parseCurrencyCached(order.valor_frete ?? 0);
+  const orderDesconto = calculateOrderDiscount(order);
 
   if (items.length === 0) {
-    const totalServico = roundToTwoDecimals(parseCurrencyCached(order.total_value ?? 0) - valorFreteTotal);
+    const valorTotalRaw = parseCurrencyCached(order.total_value ?? order.valor_total ?? 0);
+    const totalServico = valorTotalRaw > 0
+      ? Math.max(0, roundToTwoDecimals(valorTotalRaw - valorFreteTotal))
+      : 0;
     return [
       {
         orderId: order.id,
@@ -532,6 +523,7 @@ const buildRowsFromOrder = (
         descricao: 'Pedido sem itens',
         valorFrete: valorFreteTotal,
         valorServico: totalServico,
+        ...(orderDesconto > 0 ? { orderDesconto } : {}),
       },
     ];
   }
@@ -546,6 +538,8 @@ const buildRowsFromOrder = (
   const useProportionalInteiro = freteDistribution === 'proporcional_inteiro' && totalItensValue > 0;
 
   let remainingFreteInteiro = valorFreteTotal;
+  let remainingFreteCents = toCents(valorFreteTotal);
+  const totalFreteCents = remainingFreteCents;
   const itemsCount = items.length;
 
   const rows: NormalizedRow[] = items.map((item, index) => {
@@ -569,8 +563,14 @@ const buildRowsFromOrder = (
         remainingFreteInteiro -= valorFrete;
       }
     } else if (useProportional) {
-      const proporcao = valorServico / totalItensValue;
-      valorFrete = roundToTwoDecimals(valorFreteTotal * proporcao);
+      if (index === itemsCount - 1) {
+        valorFrete = fromCents(Math.max(0, remainingFreteCents));
+      } else {
+        const proporcao = valorServico / totalItensValue;
+        const shareCents = Math.round(totalFreteCents * proporcao);
+        remainingFreteCents -= shareCents;
+        valorFrete = fromCents(shareCents);
+      }
     } else {
       // Por padrão ('por_pedido'), cada item mostra o frete TOTAL do pedido
       valorFrete = valorFreteTotal;
@@ -589,6 +589,7 @@ const buildRowsFromOrder = (
       descricao,
       valorFrete,
       valorServico,
+      ...(orderDesconto > 0 ? { orderDesconto } : {}),
     };
   });
 

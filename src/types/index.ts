@@ -595,6 +595,7 @@ export interface ReportRowData {
   descricao: string;
   valor_frete: number;
   valor_servico: number;
+  orderDesconto?: number; // Desconto do pedido para recálculo dinâmico na seleção
 }
 
 export interface ReportGroup {

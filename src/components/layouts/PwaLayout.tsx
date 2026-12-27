@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -10,6 +10,9 @@ import {
   Users,
   FileText,
   Package,
+  Palette,
+  Printer,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { api } from '@/services/api';
@@ -24,6 +27,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { NotificationBell } from '@/components/NotificationBell';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { PwaInstallPrompt } from '@/components/PwaInstallPrompt';
+import { ordersSocket, type OrdersSocketStatus } from '@/lib/realtimeOrders';
 import { cn } from '@/lib/utils';
 
 interface PwaLayoutProps {
@@ -40,6 +45,8 @@ const NAV_ITEMS: Array<{
     { path: '/dashboard', label: 'Início', icon: LayoutDashboard, exact: true },
     { path: '/dashboard/orders', label: 'Pedidos', icon: ShoppingCart },
     { path: '/dashboard/pedido/novo', label: 'Novo', icon: ShoppingCart },
+    { path: '/dashboard/painel-designers', label: 'Designers', icon: Palette },
+    { path: '/dashboard/producao-maquinas', label: 'Produção', icon: Printer },
     { path: '/dashboard/clientes', label: 'Clientes', icon: Users },
     { path: '/dashboard/relatorios-envios', label: 'Envios', icon: Truck },
     { path: '/dashboard/expedicao', label: 'Expedição', icon: Package },
@@ -53,6 +60,32 @@ export function PwaLayout({ children }: PwaLayoutProps) {
   const username = useAuthStore((state) => state.username);
   const isAdmin = useAuthStore((state) => state.isAdmin);
   const tauri = isTauri();
+
+  const [socketStatus, setSocketStatus] = useState<OrdersSocketStatus>(() =>
+    ordersSocket.getCurrentStatus()
+  );
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+
+  useEffect(() => {
+    const unsubscribe = ordersSocket.onStatus(setSocketStatus);
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const connectionBadge = !isOnline
+    ? { label: 'Offline', dotClass: 'bg-slate-400', badgeClass: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700' }
+    : socketStatus.isConnected
+      ? { label: 'Ao vivo', dotClass: 'bg-emerald-500', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800' }
+      : { label: 'Reconectando', dotClass: 'bg-amber-500 animate-pulse', badgeClass: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800' };
 
   const filteredNavItems = NAV_ITEMS.filter((item) => {
     if (item.adminOnly && !isAdmin) return false;
@@ -96,9 +129,9 @@ export function PwaLayout({ children }: PwaLayoutProps) {
           </span>
         </Link>
 
-        {/* Nav - desktop: linha, mobile: hamburger */}
+        {/* Nav - desktop: linha com scroll horizontal seguro se necessário */}
         <nav
-          className="hidden sm:flex items-center gap-1"
+          className="hidden sm:flex items-center gap-1 overflow-x-auto max-w-[55vw]"
           role="navigation"
           aria-label="Menu principal"
         >
@@ -157,8 +190,48 @@ export function PwaLayout({ children }: PwaLayoutProps) {
           </DropdownMenu>
         </div>
 
-        {/* User + Notifications + Logout */}
-        <div className="flex items-center gap-2">
+        {/* Status + Instalar + Atualizar + Tema + Notificações + Sair */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (!socketStatus.isConnected && isOnline) {
+                ordersSocket.connect();
+              }
+            }}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-2 py-1 rounded-full border text-[11px] font-semibold transition-colors',
+              connectionBadge.badgeClass
+            )}
+            title={
+              !isOnline
+                ? 'Sem conexão com a internet'
+                : socketStatus.isConnected
+                  ? 'Atualizações em tempo real conectadas'
+                  : 'Clique para reconectar ao tempo real'
+            }
+            aria-label={`Status de conexão: ${connectionBadge.label}`}
+          >
+            <span className={cn('h-2 w-2 rounded-full shrink-0', connectionBadge.dotClass)} />
+            <span className="hidden sm:inline">{connectionBadge.label}</span>
+          </button>
+
+          <PwaInstallPrompt />
+
+          {!tauri && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 text-muted-foreground hover:text-foreground"
+              onClick={() => window.location.reload()}
+              aria-label="Atualizar tela"
+              title="Atualizar tela"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </Button>
+          )}
+
           <ThemeToggle />
           <NotificationBell />
           <span className="hidden md:inline text-sm text-muted-foreground truncate max-w-[120px]">
@@ -181,7 +254,7 @@ export function PwaLayout({ children }: PwaLayoutProps) {
 
       {/* Área de conteúdo */}
       <main
-        className="flex-1 overflow-auto p-2 sm:p-4 md:p-6 pt-2 pb-20 sm:pb-4 custom-scrollbar max-w-7xl mx-auto w-full"
+        className="flex-1 overflow-auto p-2 sm:p-4 md:p-6 pt-2 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] sm:pb-4 custom-scrollbar max-w-7xl mx-auto w-full"
         role="main"
       >
         {children}

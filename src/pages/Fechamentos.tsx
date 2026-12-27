@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Loader2, FileDown, FileText, X, ArrowUpDown, ArrowUp, ArrowDown, Play } from 'lucide-react';
+import { Loader2, FileDown, FileText, X, ArrowUpDown, ArrowUp, ArrowDown, Play, Search } from 'lucide-react';
 import { api } from '@/services/api';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
@@ -36,6 +36,7 @@ import { ReportRequestPayload, ReportResponse, ReportGroup, ReportRowData, Repor
 import { openPdfInWindow } from '@/utils/exportUtils';
 import { ClienteAutocomplete } from '@/components/ClienteAutocomplete';
 import { generateFechamentoReport } from '@/utils/fechamentoReport';
+import { toCents, fromCents } from '@/utils/currency';
 
 function useSessionState<T>(key: string, initialValue: T): [T, (val: T | ((prev: T) => T)) => void] {
   const [state, setState] = useState<T>(() => {
@@ -137,7 +138,12 @@ const formatCurrencyNumber = (value: number): string => {
   return formatted.replace(/R\$\s*/, '').trim();
 };
 
-const formatInputDate = (date: Date) => date.toISOString().slice(0, 10);
+const formatInputDate = (date: Date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 /** Extrai IDs estáveis de todas as linhas exportáveis do relatório */
 function getAllRowIds(report: ReportResponse, isAnalitico: boolean): string[] {
@@ -165,32 +171,56 @@ function getAllRowIds(report: ReportResponse, isAnalitico: boolean): string[] {
   return ids;
 }
 
-/** Soma totais deduplicando frete por ficha (frete é por pedido, não por item) */
+/** Soma totais em centavos inteiros, deduplicando frete e desconto por pedido */
 function sumTotalsDedupFrete(rows: ReportRowData[], distribution?: 'por_pedido' | 'proporcional' | 'proporcional_inteiro' | 'atribuicao_unica'): ReportTotals {
+  const descontosPorPedidoCents = new Map<number | string, number>();
+
   if (distribution === 'proporcional' || distribution === 'proporcional_inteiro' || distribution === 'atribuicao_unica') {
-    // No modo proporcional ou atribuição única, o frete já está distribuído corretamente nas linhas (uma ou várias).
-    // Somar tudo diretamente, sem deduplicar, para manter a fidelidade com o que o backend enviou.
-    let valor_frete = 0;
-    let valor_servico = 0;
+    let valorFreteCents = 0;
+    let valorServicoCents = 0;
     rows.forEach((r) => {
-      valor_frete += r.valor_frete ?? 0;
-      valor_servico += r.valor_servico ?? 0;
+      valorFreteCents += toCents(r.valor_frete ?? 0);
+      valorServicoCents += toCents(r.valor_servico ?? 0);
+      const key = r.orderId ?? r.ficha;
+      if (r.orderDesconto && r.orderDesconto > 0 && !descontosPorPedidoCents.has(key)) {
+        descontosPorPedidoCents.set(key, toCents(r.orderDesconto));
+      }
     });
-    return { valor_frete, valor_servico };
+    const descontoCents = Array.from(descontosPorPedidoCents.values()).reduce((a, v) => a + v, 0);
+    if (descontoCents > 0) {
+      return {
+        valor_frete: fromCents(valorFreteCents),
+        valor_servico: fromCents(valorServicoCents),
+        desconto: fromCents(descontoCents),
+        valor_liquido: fromCents(valorFreteCents + valorServicoCents - descontoCents),
+      };
+    }
+    return { valor_frete: fromCents(valorFreteCents), valor_servico: fromCents(valorServicoCents) };
   }
 
-  // Modo 'por_pedido' (padrão): deduplicar por orderId para não somar o frete cheio múltiplas vezes
-  const fretesPorPedido = new Map<number | string, number>();
-  let valor_servico = 0;
+  const fretesPorPedidoCents = new Map<number | string, number>();
+  let valorServicoCents = 0;
   rows.forEach((r) => {
-    valor_servico += r.valor_servico ?? 0;
+    valorServicoCents += toCents(r.valor_servico ?? 0);
     const key = r.orderId ?? r.ficha;
-    if (!fretesPorPedido.has(key)) {
-      fretesPorPedido.set(key, r.valor_frete ?? 0);
+    if (!fretesPorPedidoCents.has(key)) {
+      fretesPorPedidoCents.set(key, toCents(r.valor_frete ?? 0));
+    }
+    if (r.orderDesconto && r.orderDesconto > 0 && !descontosPorPedidoCents.has(key)) {
+      descontosPorPedidoCents.set(key, toCents(r.orderDesconto));
     }
   });
-  const valor_frete = Array.from(fretesPorPedido.values()).reduce((a, v) => a + v, 0);
-  return { valor_frete, valor_servico };
+  const valorFreteCents = Array.from(fretesPorPedidoCents.values()).reduce((a, v) => a + v, 0);
+  const descontoCents = Array.from(descontosPorPedidoCents.values()).reduce((a, v) => a + v, 0);
+  if (descontoCents > 0) {
+    return {
+      valor_frete: fromCents(valorFreteCents),
+      valor_servico: fromCents(valorServicoCents),
+      desconto: fromCents(descontoCents),
+      valor_liquido: fromCents(valorFreteCents + valorServicoCents - descontoCents),
+    };
+  }
+  return { valor_frete: fromCents(valorFreteCents), valor_servico: fromCents(valorServicoCents) };
 }
 
 /** Filtra o relatório mantendo apenas linhas selecionadas e recalcula subtotais e total */
@@ -220,7 +250,7 @@ function filterReportBySelection(
         return {
           ...group,
           subgroups: filteredSubs,
-          subtotal: sumTotalsDedupFrete(subRows),
+          subtotal: sumTotalsDedupFrete(subRows, report.frete_distribution),
         };
       }
       if (group.rows && group.rows.length > 0) {
@@ -376,6 +406,7 @@ interface ReportTableProps {
   selectedRowIds: Set<string>;
   onSelectionChange: (id: string, checked: boolean) => void;
   filteredTotals: FilteredTotals;
+  searchTerm?: string;
 }
 
 type SortField = 'ficha' | 'descricao' | 'valor_frete' | 'valor_servico' | null;
@@ -383,7 +414,7 @@ type SortDirection = 'asc' | 'desc' | null;
 
 const ZERO_TOTAL: ReportTotals = { valor_frete: 0, valor_servico: 0 };
 
-function ReportTable({ report, columnName, loading, isAnalitico, selectedRowIds, onSelectionChange, filteredTotals }: ReportTableProps) {
+function ReportTable({ report, columnName, loading, isAnalitico, selectedRowIds, onSelectionChange, filteredTotals, searchTerm = '' }: ReportTableProps) {
   const [sortConfig, setSortConfig] = useState<{ field: SortField; direction: SortDirection }>({
     field: null,
     direction: null,
@@ -468,14 +499,47 @@ function ReportTable({ report, columnName, loading, isAnalitico, selectedRowIds,
     return <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />;
   };
 
+  const normalizedSearch = searchTerm.trim().toLowerCase();
+
   // Renderização detalhada para relatórios analíticos
-  const renderGroup = (group: ReportGroup, depth = 0, path = group.key): JSX.Element => {
+  const renderGroup = (group: ReportGroup, depth = 0, path = group.key, parentMatched = false): JSX.Element | null => {
     const marginLeft = depth * 16;
     const subgroups = group.subgroups ?? [];
     const rows = group.rows ?? [];
     const hasSubgroups = subgroups.length > 0;
     const hasRows = rows.length > 0;
-    const sortedRows = hasRows ? sortRows(rows) : [];
+    const groupMatches = parentMatched || !normalizedSearch || group.label.toLowerCase().includes(normalizedSearch);
+
+    if (hasSubgroups) {
+      const renderedSubs = subgroups
+        .map((subgroup, index) => renderGroup(subgroup, depth + 1, `${path}-${index}`, groupMatches))
+        .filter((el): el is JSX.Element => el !== null);
+      if (normalizedSearch && renderedSubs.length === 0) return null;
+
+      return (
+        <div key={path} className="space-y-3">
+          <div
+            className="flex items-center justify-between rounded-md border border-slate-200 bg-white px-4 py-3 text-base font-medium text-slate-800 shadow-sm"
+            style={{ marginLeft }}
+          >
+            <span>{group.label}</span>
+            <span className="text-base font-semibold text-slate-700">
+              Frete: {formatCurrency((filteredTotals.subtotalByPath.get(path) ?? ZERO_TOTAL).valor_frete)} · Serviços: {formatCurrency((filteredTotals.subtotalByPath.get(path) ?? ZERO_TOTAL).valor_servico)}
+            </span>
+          </div>
+          <div className="space-y-4">{renderedSubs}</div>
+        </div>
+      );
+    }
+
+    const visibleRows = hasRows
+      ? rows.filter((row) =>
+          groupMatches ||
+          `${row.ficha} ${row.descricao}`.toLowerCase().includes(normalizedSearch)
+        )
+      : [];
+    if (normalizedSearch && visibleRows.length === 0) return null;
+    const sortedRows = visibleRows.length > 0 ? sortRows(visibleRows) : [];
 
     return (
       <div key={path} className="space-y-3">
@@ -489,13 +553,7 @@ function ReportTable({ report, columnName, loading, isAnalitico, selectedRowIds,
           </span>
         </div>
 
-        {hasSubgroups ? (
-          <div className="space-y-4">
-            {subgroups.map((subgroup, index) =>
-              renderGroup(subgroup, depth + 1, `${path}-${index}`),
-            )}
-          </div>
-        ) : hasRows ? (
+        {hasRows ? (
           <div
             className="overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm"
             style={{ marginLeft }}
@@ -620,10 +678,14 @@ function ReportTable({ report, columnName, loading, isAnalitico, selectedRowIds,
                 {report.groups.map((group, index) => renderGroup(group, 0, `group-${index}`))}
                 {/* Total geral */}
                 {filteredTotals.total && (
-                  <div className="mt-6 flex items-center justify-between rounded-md border-2 border-slate-300 bg-slate-100 px-4 py-3 text-base font-bold text-slate-900 shadow-sm">
+                  <div className="mt-6 flex flex-wrap items-center justify-between gap-2 rounded-md border-2 border-slate-300 bg-slate-100 px-4 py-3 text-base font-bold text-slate-900 shadow-sm">
                     <span>TOTAL GERAL</span>
                     <span>
-                      Frete: {formatCurrency(filteredTotals.total.valor_frete)} · Serviços: {formatCurrency(filteredTotals.total.valor_servico)} · Total: {formatCurrency(filteredTotals.total.valor_frete + filteredTotals.total.valor_servico)}
+                      Frete: {formatCurrency(filteredTotals.total.valor_frete)} · Serviços: {formatCurrency(filteredTotals.total.valor_servico)}
+                      {(filteredTotals.total.desconto ?? 0) > 0 && (
+                        <> · Desconto: -{formatCurrency(filteredTotals.total.desconto!)}</>
+                      )}{' '}
+                      · Total: {formatCurrency(filteredTotals.total.valor_liquido ?? (filteredTotals.total.valor_frete + filteredTotals.total.valor_servico))}
                     </span>
                   </div>
                 )}
@@ -670,6 +732,10 @@ function ReportTable({ report, columnName, loading, isAnalitico, selectedRowIds,
   report.groups.forEach((group, gi) => {
     collectRows(group, gi);
   });
+
+  const visibleSinteticoRows = normalizedSearch
+    ? allRowsWithIds.filter(({ row }) => row.label.toLowerCase().includes(normalizedSearch))
+    : allRowsWithIds;
 
   return (
     <Card className="flex-1 flex flex-col min-h-0 flex-grow">
@@ -720,7 +786,7 @@ function ReportTable({ report, columnName, loading, isAnalitico, selectedRowIds,
                     </>
                   ) : (
                     <>
-                      {allRowsWithIds.map(({ id, row }) => (
+                      {visibleSinteticoRows.map(({ id, row }) => (
                         <TableRow
                           key={id}
                           className="hover:bg-muted/50 transition-all duration-200"
@@ -752,6 +818,11 @@ function ReportTable({ report, columnName, loading, isAnalitico, selectedRowIds,
                           <TableCell className="w-12 px-2 py-2" />
                           <TableCell className="px-2 lg:px-3 xl:px-4 text-[10px] sm:text-xs lg:text-sm xl:text-base font-bold">
                             TOTAL GERAL
+                            {(filteredTotals.total.desconto ?? 0) > 0 && (
+                              <span className="block text-[10px] font-medium text-amber-700">
+                                Desconto: -{formatCurrency(filteredTotals.total.desconto!)}
+                              </span>
+                            )}
                           </TableCell>
                           <TableCell className="px-2 lg:px-3 xl:px-4 text-right text-[10px] sm:text-xs lg:text-sm xl:text-base font-bold">
                             {formatCurrency(filteredTotals.total.valor_frete)}
@@ -760,7 +831,7 @@ function ReportTable({ report, columnName, loading, isAnalitico, selectedRowIds,
                             {formatCurrency(filteredTotals.total.valor_servico)}
                           </TableCell>
                           <TableCell className="px-2 lg:px-3 xl:px-4 text-right text-[10px] sm:text-xs lg:text-sm xl:text-base font-bold">
-                            {formatCurrency(filteredTotals.total.valor_frete + filteredTotals.total.valor_servico)}
+                            {formatCurrency(filteredTotals.total.valor_liquido ?? (filteredTotals.total.valor_frete + filteredTotals.total.valor_servico))}
                           </TableCell>
                         </TableRow>
                       )}
@@ -792,13 +863,24 @@ export default function Fechamentos() {
   const [freteDistribution, setFreteDistribution] = useSessionState<'por_pedido' | 'proporcional' | 'proporcional_inteiro' | 'atribuicao_unica'>('fechamento_freteDistribution', 'atribuicao_unica');
   const [cliente, setCliente] = useSessionState<string>('fechamento_cliente', '');
   const [loading, setLoading] = useState<boolean>(false);
-  const [report, setReport] = useSessionState<ReportResponse | null>('fechamento_report', null);
+  const [report, setReport] = useState<ReportResponse | null>(null);
   const [exportingPdf, setExportingPdf] = useState<boolean>(false);
   const [exportingCsv, setExportingCsv] = useState<boolean>(false);
-  const [rawOrders, setRawOrders] = useSessionState<any[]>('fechamento_rawOrders', []);
+  const [rawOrders, setRawOrders] = useState<any[]>([]);
+  const [reportSearch, setReportSearch] = useState<string>('');
   const [processing, setProcessing] = useState<boolean>(false);
   const [dateError, setDateError] = useState<string>('');
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
+
+  // Libera espaço legado no sessionStorage (evita QuotaExceededError em meses grandes)
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem('fechamento_report');
+      sessionStorage.removeItem('fechamento_rawOrders');
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const isAnalitico = activeTab === 'analitico';
 
@@ -832,7 +914,7 @@ export default function Fechamentos() {
   const availableOptions = useMemo(() => REPORT_OPTIONS[activeTab], [activeTab]);
 
   // Atualizar tipo de relatório quando mudar a aba
-  useMemo(() => {
+  useEffect(() => {
     if (!availableOptions.some((option) => option.value === reportType)) {
       setReportType(availableOptions[0].value);
     }
@@ -1030,43 +1112,93 @@ export default function Fechamentos() {
       const csvRows: Array<Record<string, string>> = [];
 
       const columnName = getColumnName();
-      csvRows.push({
-        [columnName]: columnName,
-        'Valor Frete': 'Valor Frete',
-        'Valor Serviços': 'Valor Serviços',
-        'Total': 'Total',
-      });
-
-      filteredReport.groups.forEach((group) => {
-        if (group.subgroups && group.subgroups.length > 0) {
-          group.subgroups.forEach((subgroup) => {
-            const total = subgroup.subtotal.valor_frete + subgroup.subtotal.valor_servico;
-            csvRows.push({
-              [columnName]: subgroup.label,
-              'Valor Frete': formatCurrency(subgroup.subtotal.valor_frete),
-              'Valor Serviços': formatCurrency(subgroup.subtotal.valor_servico),
-              'Total': formatCurrency(total),
+      if (isAnalitico) {
+        const pushAnaliticoRows = (group: ReportGroup, parentLabel?: string) => {
+          if (group.subgroups && group.subgroups.length > 0) {
+            group.subgroups.forEach((sg) => pushAnaliticoRows(sg, parentLabel ? `${parentLabel} > ${group.label}` : group.label));
+            return;
+          }
+          if (group.rows && group.rows.length > 0) {
+            group.rows.forEach((r) => {
+              const total = r.valor_frete + r.valor_servico;
+              csvRows.push({
+                'Grupo': parentLabel || group.label,
+                'Subgrupo': parentLabel ? group.label : '-',
+                'Ficha': r.ficha || '-',
+                'Descrição': r.descricao || '-',
+                'Valor Frete': formatCurrency(r.valor_frete),
+                'Valor Serviços': formatCurrency(r.valor_servico),
+                'Total': formatCurrency(total),
+              });
             });
-          });
-        } else if (group.subtotal) {
-          const total = group.subtotal.valor_frete + group.subtotal.valor_servico;
+          }
+        };
+        filteredReport.groups.forEach((g) => pushAnaliticoRows(g));
+        if (filteredReport.total) {
+          const desconto = filteredReport.total.desconto ?? 0;
+          const totalGeral = filteredReport.total.valor_liquido ?? (filteredReport.total.valor_frete + filteredReport.total.valor_servico);
+          if (desconto > 0) {
+            csvRows.push({
+              'Grupo': 'DESCONTO',
+              'Subgrupo': '-',
+              'Ficha': '-',
+              'Descrição': 'Desconto aplicado nos pedidos',
+              'Valor Frete': formatCurrency(0),
+              'Valor Serviços': formatCurrency(-desconto),
+              'Total': formatCurrency(-desconto),
+            });
+          }
           csvRows.push({
-            [columnName]: group.label,
-            'Valor Frete': formatCurrency(group.subtotal.valor_frete),
-            'Valor Serviços': formatCurrency(group.subtotal.valor_servico),
-            'Total': formatCurrency(total),
+            'Grupo': 'TOTAL GERAL',
+            'Subgrupo': '-',
+            'Ficha': '-',
+            'Descrição': '-',
+            'Valor Frete': formatCurrency(filteredReport.total.valor_frete),
+            'Valor Serviços': formatCurrency(filteredReport.total.valor_servico),
+            'Total': formatCurrency(totalGeral),
           });
         }
-      });
-
-      if (filteredReport.total) {
-        const totalGeral = filteredReport.total.valor_frete + filteredReport.total.valor_servico;
-        csvRows.push({
-          [columnName]: 'TOTAL GERAL',
-          'Valor Frete': formatCurrency(filteredReport.total.valor_frete),
-          'Valor Serviços': formatCurrency(filteredReport.total.valor_servico),
-          'Total': formatCurrency(totalGeral),
+      } else {
+        filteredReport.groups.forEach((group) => {
+          if (group.subgroups && group.subgroups.length > 0) {
+            group.subgroups.forEach((subgroup) => {
+              const total = subgroup.subtotal.valor_frete + subgroup.subtotal.valor_servico;
+              csvRows.push({
+                [columnName]: subgroup.label,
+                'Valor Frete': formatCurrency(subgroup.subtotal.valor_frete),
+                'Valor Serviços': formatCurrency(subgroup.subtotal.valor_servico),
+                'Total': formatCurrency(total),
+              });
+            });
+          } else if (group.subtotal) {
+            const total = group.subtotal.valor_frete + group.subtotal.valor_servico;
+            csvRows.push({
+              [columnName]: group.label,
+              'Valor Frete': formatCurrency(group.subtotal.valor_frete),
+              'Valor Serviços': formatCurrency(group.subtotal.valor_servico),
+              'Total': formatCurrency(total),
+            });
+          }
         });
+
+        if (filteredReport.total) {
+          const desconto = filteredReport.total.desconto ?? 0;
+          const totalGeral = filteredReport.total.valor_liquido ?? (filteredReport.total.valor_frete + filteredReport.total.valor_servico);
+          if (desconto > 0) {
+            csvRows.push({
+              [columnName]: 'DESCONTO',
+              'Valor Frete': formatCurrency(0),
+              'Valor Serviços': formatCurrency(-desconto),
+              'Total': formatCurrency(-desconto),
+            });
+          }
+          csvRows.push({
+            [columnName]: 'TOTAL GERAL',
+            'Valor Frete': formatCurrency(filteredReport.total.valor_frete),
+            'Valor Serviços': formatCurrency(filteredReport.total.valor_servico),
+            'Total': formatCurrency(totalGeral),
+          });
+        }
       }
 
       const csv = Papa.unparse(csvRows, {
@@ -1423,7 +1555,8 @@ export default function Fechamentos() {
       cursorY += 5;
 
       // Totais em texto alinhado (sem caixas)
-      const totalGeral = filteredReport.total.valor_frete + filteredReport.total.valor_servico;
+      const descontoTotal = filteredReport.total.desconto ?? 0;
+      const totalGeral = filteredReport.total.valor_liquido ?? (filteredReport.total.valor_frete + filteredReport.total.valor_servico);
       const colLabel = marginLeft;
       const colValue = marginLeft + pageWidth - 30;
 
@@ -1439,6 +1572,14 @@ export default function Fechamentos() {
       doc.setFont('courier', 'bold'); // Fonte monoespaçada para números
       doc.text(formatCurrencyNumber(filteredReport.total.valor_frete), colValue, cursorY, { align: 'right' });
       cursorY += 4;
+
+      if (descontoTotal > 0) {
+        doc.setFont('helvetica', 'normal');
+        doc.text('(-) Desconto (R$):', colLabel, cursorY);
+        doc.setFont('courier', 'bold');
+        doc.text(formatCurrencyNumber(descontoTotal), colValue, cursorY, { align: 'right' });
+        cursorY += 4;
+      }
 
       doc.setFont('helvetica', 'normal');
       doc.text('(=) Vr.Total (R$):', colLabel, cursorY);
@@ -1701,15 +1842,64 @@ export default function Fechamentos() {
         </Card>
       ) : (
         report && (
-          <ReportTable
-            report={report}
-            columnName={getColumnName()}
-            loading={loading}
-            isAnalitico={isAnalitico}
-            selectedRowIds={selectedRowIds}
-            onSelectionChange={handleSelectionChange}
-            filteredTotals={filteredTotals}
-          />
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
+              <div className="relative flex-1 max-w-md">
+                <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Input
+                  type="text"
+                  placeholder="Buscar no relatório por ficha, cliente, grupo ou descrição..."
+                  value={reportSearch}
+                  onChange={(e) => setReportSearch(e.target.value)}
+                  className="pl-9 pr-8 h-9 text-sm bg-white"
+                />
+                {reportSearch && (
+                  <button
+                    type="button"
+                    aria-label="Limpar busca do relatório"
+                    onClick={() => setReportSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {selectedRowIds.size} de {getAllRowIds(report, isAnalitico).length} selecionados
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs"
+                  onClick={() => setSelectedRowIds(new Set(getAllRowIds(report, isAnalitico)))}
+                >
+                  Marcar todos
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs"
+                  onClick={() => setSelectedRowIds(new Set())}
+                >
+                  Desmarcar todos
+                </Button>
+              </div>
+            </div>
+
+            <ReportTable
+              report={report}
+              columnName={getColumnName()}
+              loading={loading}
+              isAnalitico={isAnalitico}
+              selectedRowIds={selectedRowIds}
+              onSelectionChange={handleSelectionChange}
+              filteredTotals={filteredTotals}
+              searchTerm={reportSearch}
+            />
+          </div>
         )
       )}
     </div >
