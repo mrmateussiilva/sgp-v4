@@ -19,6 +19,7 @@ import { logger } from './utils/logger';
 import { UpdateBanner } from './components/UpdateBanner';
 import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 import { CommandPalette } from './components/CommandPalette';
+import { TelemetryRouteTracker } from './components/TelemetryRouteTracker';
 import { requestNotificationPermission } from './utils/notifications';
 import type { FallbackReason } from './pages/ConfigApi';
 import { lazyWithRetry } from './utils/lazyWithRetry';
@@ -410,6 +411,7 @@ function App() {
                 </div>
               ) : (
                 <HashRouter>
+                  <TelemetryRouteTracker />
                   <div className="flex flex-col h-[100dvh] overflow-hidden">
                     <UpdateBanner />
                     <PwaUpdatePrompt />

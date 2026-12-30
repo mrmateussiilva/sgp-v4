@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Package, Palette, Users, Truck, CreditCard, Settings, FileText, Monitor, Zap, Database, Repeat, ShieldCheck, Receipt, Loader2 } from 'lucide-react';
+import { Package, Palette, Users, Truck, CreditCard, Settings, FileText, Monitor, Zap, Database, Repeat, ShieldCheck, Receipt, Loader2, Activity } from 'lucide-react';
 import { reposicoesApi } from '@/api/endpoints/reposicoes';
 import { auditApi } from '@/api/endpoints/audit';
 import { resourcesApi } from '@/api/endpoints/resources';
@@ -243,6 +243,14 @@ export default function Admin() {
       color: 'text-indigo-600',
       stats: auditStats,
       status: auditFailures && auditFailures > 0 ? 'attention' : 'ok',
+    },
+    {
+      title: 'Telemetria de Uso',
+      icon: Activity,
+      path: '/dashboard/admin/telemetria',
+      color: 'text-cyan-600',
+      stats: 'Telas e ações',
+      status: 'ok',
     },
   ];
 

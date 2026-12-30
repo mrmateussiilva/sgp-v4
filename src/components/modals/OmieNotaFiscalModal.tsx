@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { OrderWithItems } from '@/types';
 import { api } from '@/services/api';
+import { trackAction } from '@/services/telemetryService';
 import type { OmieNotaFiscalPreview, OmieNotaFiscalStatus, OmieProduto } from '@/api/endpoints/orders';
 import type { OmieClienteResumo } from '@/api/endpoints/customers';
 import { useToast } from '@/hooks/use-toast';
@@ -229,6 +230,11 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
       setNfStatus(updated);
       setCamposFaltantes([]);
       onStatusUpdated?.(order.id, updated);
+      trackAction('omie_nf_emitir', 'nf', {
+        order_id: order.id,
+        status: updated.status,
+        faturar: faturarAgora,
+      }, true);
       const toastTitle =
         updated.status === 'faturada'
           ? 'NF-e emitida no Omie'
@@ -241,6 +247,10 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
       });
     } catch (err: unknown) {
       const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      trackAction('omie_nf_emitir', 'nf', {
+        order_id: order.id,
+        faturar: faturarAgora,
+      }, false);
       toast({
         title: 'Não foi possível emitir NF no Omie',
         description: typeof detail === 'string' ? detail : 'Verifique os dados fiscais e credenciais do Omie.',
@@ -264,6 +274,10 @@ export const OmieNotaFiscalModal: React.FC<OmieNotaFiscalModalProps> = ({
       });
     } catch (err: unknown) {
       const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      trackAction('omie_nf_emitir', 'nf', {
+        order_id: order.id,
+        faturar: faturarAgora,
+      }, false);
       toast({
         title: 'Falha ao consultar Omie',
         description: typeof detail === 'string' ? detail : 'Não foi possível consultar a NF agora.',

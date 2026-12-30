@@ -4,6 +4,7 @@ import { RemoteImage } from '@/components/RemoteImage';
 import { useAuthStore } from '@/store/authStore';
 import { useToast } from '@/hooks/use-toast';
 import { printOrderServiceForm } from '@/utils/printOrderServiceForm';
+import { trackAction } from '@/services/telemetryService';
 
 import { DesignerArteItem, OrderWithItems } from '@/types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -214,6 +215,7 @@ export default function TelaPainelDesigners() {
                 cliente: item.cliente,
                 items: [],
             } as unknown as OrderWithItems);
+            trackAction('designer_imprimir_ficha', 'designer', { order_id: item.order_id }, true);
         } catch {
             toast({
                 title: 'Erro ao imprimir ficha',

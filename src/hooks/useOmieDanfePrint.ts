@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
 import { api } from '@/services/api';
 import { useToast } from '@/hooks/use-toast';
+import { trackAction } from '@/services/telemetryService';
 import {
   generateDanfeSimplificadoLabelBlob,
   type DanfeSimplificadoLabelData,
@@ -28,6 +29,7 @@ export function useOmieDanfePrint() {
       try {
         const blob = await api.getOmieNfDanfePdf(orderId);
         setDanfePdfBlob(blob);
+        trackAction('omie_danfe_direct_print', 'print', { order_id: orderId }, true);
       } catch (err: unknown) {
         setDanfePreviewOpen(false);
         const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
@@ -56,6 +58,7 @@ export function useOmieDanfePrint() {
       try {
         const blob = await generateDanfeSimplificadoLabelBlob(data);
         setDanfePdfBlob(blob);
+        trackAction('omie_etiqueta_100x150', 'print', { numero_nf: data.numeroNf }, true);
       } catch {
         setDanfePreviewOpen(false);
         toast({

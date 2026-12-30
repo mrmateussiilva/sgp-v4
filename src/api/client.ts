@@ -2,6 +2,7 @@ import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'ax
 import { applyTauriAdapter, setAdapterFallbackBaseUrl } from '../services/tauriAxiosAdapter';
 import { logger } from '../utils/logger';
 import { useAuthStore } from '../store/authStore';
+import { trackError, trackSlowRequest } from '../services/telemetryService';
 
 // Endpoints para verificação de conexão (sem autenticação)
 const STATUS_ENDPOINTS = ['/health'];
@@ -10,6 +11,7 @@ const TRANSIENT_STATUS_CODES = new Set([502, 503, 504]);
 
 interface RetryableRequestConfig extends InternalAxiosRequestConfig {
   __retryCount?: number;
+  __startTs?: number;
 }
 
 let API_BASE_URL = '';
@@ -63,11 +65,24 @@ apiClient.interceptors.request.use((config) => {
   headers['ngrok-skip-browser-warning'] = 'any';
 
   config.headers = headers;
+  (config as RetryableRequestConfig).__startTs =
+    typeof performance !== 'undefined' ? performance.now() : Date.now();
   return config;
 });
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const cfg = response.config as RetryableRequestConfig | undefined;
+    const url = cfg?.url || '';
+    if (cfg?.__startTs && !url.includes('/telemetria/') && !url.includes('/health')) {
+      const durationMs =
+        (typeof performance !== 'undefined' ? performance.now() : Date.now()) - cfg.__startTs;
+      if (durationMs > 2500) {
+        trackSlowRequest(url, durationMs, response.status);
+      }
+    }
+    return response;
+  },
   async (error: AxiosError) => {
     const config = error.config as RetryableRequestConfig | undefined;
     const isSilent = config?.headers?.['X-Silent-Request'] === 'true';
@@ -132,6 +147,25 @@ apiClient.interceptors.response.use(
 
     if (!error.response && !isSilent && !isCancel) {
       listeners.forEach((listener) => listener(error));
+    }
+    const url = config?.url || '';
+    if (!isCancel && !isSilent && !isHealthProbe && !url.includes('/telemetria/')) {
+      const durationMs = config?.__startTs
+        ? Math.round(
+            (typeof performance !== 'undefined' ? performance.now() : Date.now()) -
+              config.__startTs
+          )
+        : undefined;
+      trackError(
+        'api_error',
+        {
+          url: url.slice(0, 140),
+          method: method.toUpperCase(),
+          status: statusCode ?? null,
+          code: error.code ?? null,
+        },
+        durationMs
+      );
     }
     return Promise.reject(error);
   }

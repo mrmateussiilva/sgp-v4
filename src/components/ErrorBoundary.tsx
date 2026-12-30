@@ -3,6 +3,7 @@ import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { logger } from '@/utils/logger';
+import { trackError } from '@/services/telemetryService';
 
 interface Props {
   children: ReactNode;
@@ -49,6 +50,10 @@ export class ErrorBoundary extends Component<Props, State> {
 
     // Aqui poderia enviar para serviço de monitoramento
     // Exemplo: Sentry.captureException(error, { contexts: { react: errorInfo } });
+    trackError('react_error_boundary', {
+      message: String(error?.message || 'Erro de renderização').slice(0, 300),
+      componentStack: String(errorInfo?.componentStack || '').slice(0, 400),
+    });
   }
 
   handleReset = (): void => {
