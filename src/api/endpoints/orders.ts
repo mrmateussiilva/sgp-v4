@@ -23,6 +23,7 @@ import {
     buildItemPayloadFromRequest,
 } from '../mappers';
 import { logger } from '../../utils/logger';
+import { trackAction } from '../../services/telemetryService';
 import { normalizeItemFieldsByTipo } from '../../utils/order-item-display';
 import { ordersSocket } from '../../lib/realtimeOrders';
 import { useAuthStore } from '../../store/authStore';
@@ -674,6 +675,10 @@ export const ordersApi = {
             trigger: 'order_created',
             order,
         });
+        trackAction('pedido_criar', 'order', {
+            order_id: order.id,
+            items_count: order.items?.length ?? 0,
+        }, true);
 
         return order;
     },
@@ -699,6 +704,9 @@ export const ordersApi = {
             trigger: 'order_updated',
             order,
         });
+        trackAction('pedido_editar', 'order', {
+            order_id: order.id,
+        }, true);
 
         return order;
     },
@@ -795,6 +803,7 @@ export const ordersApi = {
         } catch (error) {
             logger.warn('[api.deleteOrder] Erro ao enviar broadcast WebSocket:', error);
         }
+        trackAction('pedido_excluir', 'order', { order_id: orderId }, true);
 
         return true;
     },
@@ -1266,6 +1275,10 @@ export const ordersApi = {
             trigger: 'order_created',
             order,
         });
+        trackAction('pedido_criar', 'order', {
+            order_id: order.id,
+            items_count: order.items?.length ?? 0,
+        }, true);
 
         return order;
     },

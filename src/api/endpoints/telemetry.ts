@@ -4,6 +4,8 @@ export interface TelemetrySummaryResponse {
   period_days: number;
   total_events: number;
   active_users: number;
+  online_users: number;
+  latest_app_version: string | null;
   total_sessions: number;
   error_count: number;
   slow_count: number;
@@ -25,6 +27,10 @@ export interface TelemetrySummaryResponse {
     events_count: number;
     errors_count: number;
     last_seen: string | null;
+    is_online: boolean;
+    app_version: string | null;
+    current_route: string | null;
+    is_up_to_date: boolean | null;
     platforms: string[];
   }>;
   setor_breakdown: Array<{
@@ -45,6 +51,12 @@ export interface TelemetrySummaryResponse {
     date: string;
     events: number;
     errors: number;
+  }>;
+  slow_endpoints?: Array<{
+    endpoint: string;
+    count: number;
+    avg_duration_ms: number;
+    max_duration_ms: number;
   }>;
   recent_errors: Array<{
     id: number;

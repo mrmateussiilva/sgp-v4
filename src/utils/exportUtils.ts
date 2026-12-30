@@ -1,6 +1,7 @@
 import { OrderWithItems } from '../types';
 import { formatDateForDisplay } from '@/utils/date';
 import { isTauri } from '@/utils/isTauri';
+import { trackAction } from '@/services/telemetryService';
 
 // Lazy load de bibliotecas pesadas - carregadas apenas quando necessário
 const loadPapa = async () => {
@@ -502,6 +503,7 @@ export const exportToCSV = async (orders: OrderWithItems[]) => {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  trackAction('exportar_pedidos_csv', 'export', { count: orders.length }, true);
 };
 
 export const exportToPDF = async (orders: OrderWithItems[]) => {
@@ -531,6 +533,7 @@ export const exportToPDF = async (orders: OrderWithItems[]) => {
   });
 
   doc.save(`pedidos_${new Date().toISOString().split('T')[0]}.pdf`);
+  trackAction('exportar_pedidos_pdf', 'export', { count: orders.length }, true);
 };
 
 export const exportEnvioReportToPDF = async (

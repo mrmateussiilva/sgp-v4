@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Clock,
+  Download,
   Loader2,
   Monitor,
   MousePointerClick,
@@ -50,12 +51,32 @@ function formatDateTime(iso: string | null | undefined): string {
   }
 }
 
+function compareSemver(a: string | null | undefined, b: string | null | undefined): number {
+  const parse = (v?: string | null) =>
+    (v || '')
+      .trim()
+      .replace(/^v/i, '')
+      .split('-')[0]
+      .split('.')
+      .map((s) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0);
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const da = pa[i] ?? 0;
+    const db = pb[i] ?? 0;
+    if (da !== db) return da > db ? 1 : -1;
+  }
+  return 0;
+}
+
 export default function GestaoTelemetria() {
   const navigate = useNavigate();
   const { toast } = useToast();
 
   const [days, setDays] = useState<string>('7');
   const [platformFilter, setPlatformFilter] = useState<string>('all');
+  const [setorFilter, setSetorFilter] = useState<string>('all');
   const [summary, setSummary] = useState<TelemetrySummaryResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [cleaning, setCleaning] = useState<boolean>(false);
@@ -66,6 +87,7 @@ export default function GestaoTelemetria() {
       const data = await telemetryApi.getSummary({
         days: Number(days),
         platform: platformFilter === 'all' ? undefined : platformFilter,
+        setor: setorFilter === 'all' ? undefined : setorFilter,
       });
       setSummary(data);
     } catch {
@@ -77,7 +99,7 @@ export default function GestaoTelemetria() {
     } finally {
       setLoading(false);
     }
-  }, [days, platformFilter, toast]);
+  }, [days, platformFilter, setorFilter, toast]);
 
   useEffect(() => {
     void loadSummary();
@@ -104,9 +126,56 @@ export default function GestaoTelemetria() {
     }
   };
 
+  const handleExportCsv = () => {
+    if (!summary) return;
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines: string[] = [
+      'Secao;Nome;Detalhe1;Detalhe2;Detalhe3;Detalhe4',
+      ...summary.users_breakdown.map((u) =>
+        [
+          'Usuario',
+          u.username,
+          u.is_online ? 'Online' : 'Offline',
+          u.app_version || '',
+          u.current_route || '',
+          `${u.events_count} eventos / ${u.errors_count} erros`,
+        ]
+          .map(esc)
+          .join(';')
+      ),
+      ...summary.top_pages.map((p) =>
+        ['Tela', p.route, `${p.views} acessos`, `${p.unique_users} usuarios`, formatDuration(p.avg_duration_ms), '']
+          .map(esc)
+          .join(';')
+      ),
+      ...(summary.slow_endpoints || []).map((s) =>
+        ['EndpointLento', s.endpoint, `${s.count}x`, `media ${formatDuration(s.avg_duration_ms)}`, `max ${formatDuration(s.max_duration_ms)}`, '']
+          .map(esc)
+          .join(';')
+      ),
+    ];
+    const blob = new Blob([`\uFEFF${lines.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `telemetria_${days}d_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   const maxHourCount = summary
     ? Math.max(1, ...summary.hourly_activity.map((h) => h.count))
     : 1;
+
+  const clientAppVersion = import.meta.env?.VITE_APP_VERSION || null;
+  const referenceVersion =
+    summary?.latest_app_version && clientAppVersion
+      ? compareSemver(summary.latest_app_version, clientAppVersion) >= 0
+        ? summary.latest_app_version
+        : clientAppVersion
+      : summary?.latest_app_version || clientAppVersion;
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
@@ -156,6 +225,34 @@ export default function GestaoTelemetria() {
             </SelectContent>
           </Select>
 
+          <Select value={setorFilter} onValueChange={setSetorFilter}>
+            <SelectTrigger className="w-[140px] h-9">
+              <SelectValue placeholder="Setor" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos setores</SelectItem>
+              <SelectItem value="admin">Administração</SelectItem>
+              <SelectItem value="financeiro">Financeiro</SelectItem>
+              <SelectItem value="vendas">Vendas</SelectItem>
+              <SelectItem value="designer">Designer</SelectItem>
+              <SelectItem value="conferencia">Conferência</SelectItem>
+              <SelectItem value="expedicao">Expedição</SelectItem>
+              <SelectItem value="impressao">Impressão</SelectItem>
+              <SelectItem value="costura">Costura</SelectItem>
+              <SelectItem value="geral">Geral</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportCsv}
+            disabled={!summary}
+          >
+            <Download className="h-4 w-4 mr-1" />
+            CSV
+          </Button>
+
           <Button
             variant="outline"
             size="sm"
@@ -194,11 +291,20 @@ export default function GestaoTelemetria() {
         </div>
       ) : summary ? (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
             <Card>
               <CardHeader className="pb-1 pt-4 px-4">
                 <CardDescription className="text-xs">Eventos Registrados</CardDescription>
                 <CardTitle className="text-2xl">{summary.total_events.toLocaleString('pt-BR')}</CardTitle>
+              </CardHeader>
+            </Card>
+            <Card>
+              <CardHeader className="pb-1 pt-4 px-4">
+                <CardDescription className="text-xs flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                  Online Agora
+                </CardDescription>
+                <CardTitle className="text-2xl text-emerald-600">{summary.online_users ?? 0}</CardTitle>
               </CardHeader>
             </Card>
             <Card>
@@ -399,10 +505,22 @@ export default function GestaoTelemetria() {
             <TabsContent value="users">
               <Card>
                 <CardContent className="p-0 overflow-x-auto">
+                  {referenceVersion ? (
+                    <div className="px-3 py-2 border-b bg-muted/20 text-xs text-muted-foreground flex items-center justify-between">
+                      <span>
+                        Versão mais recente detectada:{' '}
+                        <strong className="text-foreground">v{referenceVersion.replace(/^v/i, '')}</strong>
+                      </span>
+                      <span>Online = ativo nos últimos 5 min</span>
+                    </div>
+                  ) : null}
                   <table className="w-full text-sm">
                     <thead className="bg-muted/50 text-xs text-muted-foreground">
                       <tr>
                         <th className="text-left p-3">Usuário</th>
+                        <th className="text-left p-3">Status</th>
+                        <th className="text-left p-3">Versão</th>
+                        <th className="text-left p-3">Tela Atual</th>
                         <th className="text-left p-3">Setor</th>
                         <th className="text-left p-3">Plataformas</th>
                         <th className="text-right p-3">Eventos</th>
@@ -413,37 +531,79 @@ export default function GestaoTelemetria() {
                     <tbody className="divide-y">
                       {summary.users_breakdown.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="p-6 text-center text-muted-foreground">
+                          <td colSpan={9} className="p-6 text-center text-muted-foreground">
                             Nenhum usuário ativo registrado no período.
                           </td>
                         </tr>
                       ) : (
-                        summary.users_breakdown.map((u) => (
-                          <tr key={u.username} className="hover:bg-muted/30">
-                            <td className="p-3 font-medium">{u.username}</td>
-                            <td className="p-3 capitalize text-xs">{u.setor}</td>
-                            <td className="p-3">
-                              <div className="flex gap-1">
-                                {u.platforms.map((pl) => (
-                                  <Badge key={pl} variant="outline" className="text-[10px] uppercase">
-                                    {pl}
+                        summary.users_breakdown.map((u) => {
+                          const hasVersion = Boolean(u.app_version);
+                          const isUpToDate =
+                            hasVersion && referenceVersion
+                              ? compareSemver(u.app_version, referenceVersion) >= 0
+                              : u.is_up_to_date;
+                          return (
+                            <tr key={u.username} className="hover:bg-muted/30">
+                              <td className="p-3 font-medium">{u.username}</td>
+                              <td className="p-3">
+                                {u.is_online ? (
+                                  <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[10px] gap-1">
+                                    <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                                    Online
                                   </Badge>
-                                ))}
-                              </div>
-                            </td>
-                            <td className="p-3 text-right font-semibold">{u.events_count}</td>
-                            <td className="p-3 text-right">
-                              {u.errors_count > 0 ? (
-                                <Badge variant="destructive">{u.errors_count}</Badge>
-                              ) : (
-                                <span className="text-muted-foreground">0</span>
-                              )}
-                            </td>
-                            <td className="p-3 text-right text-xs text-muted-foreground">
-                              {formatDateTime(u.last_seen)}
-                            </td>
-                          </tr>
-                        ))
+                                ) : (
+                                  <Badge variant="outline" className="text-muted-foreground text-[10px]">
+                                    Offline
+                                  </Badge>
+                                )}
+                              </td>
+                              <td className="p-3">
+                                {hasVersion ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-mono text-xs">
+                                      v{u.app_version!.replace(/^v/i, '')}
+                                    </span>
+                                    {isUpToDate === true ? (
+                                      <Badge variant="secondary" className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px]">
+                                        Atualizado
+                                      </Badge>
+                                    ) : isUpToDate === false ? (
+                                      <Badge variant="secondary" className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[10px]">
+                                        Desatualizado
+                                      </Badge>
+                                    ) : null}
+                                  </div>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">—</span>
+                                )}
+                              </td>
+                              <td className="p-3 font-mono text-xs text-muted-foreground max-w-[180px] truncate">
+                                {u.current_route || '—'}
+                              </td>
+                              <td className="p-3 capitalize text-xs">{u.setor}</td>
+                              <td className="p-3">
+                                <div className="flex gap-1">
+                                  {u.platforms.map((pl) => (
+                                    <Badge key={pl} variant="outline" className="text-[10px] uppercase">
+                                      {pl}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              </td>
+                              <td className="p-3 text-right font-semibold">{u.events_count}</td>
+                              <td className="p-3 text-right">
+                                {u.errors_count > 0 ? (
+                                  <Badge variant="destructive">{u.errors_count}</Badge>
+                                ) : (
+                                  <span className="text-muted-foreground">0</span>
+                                )}
+                              </td>
+                              <td className="p-3 text-right text-xs text-muted-foreground">
+                                {formatDateTime(u.last_seen)}
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -451,7 +611,46 @@ export default function GestaoTelemetria() {
               </Card>
             </TabsContent>
 
-            <TabsContent value="errors">
+            <TabsContent value="errors" className="space-y-4">
+              {summary.slow_endpoints && summary.slow_endpoints.length > 0 ? (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm font-semibold">
+                      Endpoints com Maior Lentidão (&gt;2,5s)
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Ranking dos endpoints mais lentos para priorizar otimizações
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="p-0 overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted/50 text-xs text-muted-foreground">
+                        <tr>
+                          <th className="text-left p-3">Endpoint</th>
+                          <th className="text-right p-3">Ocorrências</th>
+                          <th className="text-right p-3">Tempo Médio</th>
+                          <th className="text-right p-3">Pico Máximo</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {summary.slow_endpoints.map((ep) => (
+                          <tr key={ep.endpoint} className="hover:bg-muted/30">
+                            <td className="p-3 font-mono text-xs">{ep.endpoint}</td>
+                            <td className="p-3 text-right font-semibold">{ep.count}</td>
+                            <td className="p-3 text-right text-amber-600">
+                              {formatDuration(ep.avg_duration_ms)}
+                            </td>
+                            <td className="p-3 text-right text-red-600 font-medium">
+                              {formatDuration(ep.max_duration_ms)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </CardContent>
+                </Card>
+              ) : null}
+
               <Card>
                 <CardContent className="p-0 overflow-x-auto">
                   <table className="w-full text-sm">

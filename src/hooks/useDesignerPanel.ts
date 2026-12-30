@@ -3,6 +3,7 @@ import { designersApi, type StatusArte } from '@/api/endpoints/designers';
 import { DesignerArteItem } from '@/types';
 import { useToast } from '@/hooks/use-toast';
 import { useAuthStore } from '@/store/authStore';
+import { trackAction } from '@/services/telemetryService';
 
 const LIMIT = 50;
 
@@ -183,11 +184,23 @@ export function useDesignerPanel() {
 
         try {
             await designersApi.patchStatusArte(item.item_id, newStatus);
+            trackAction(
+                newStatus === 'liberado' ? 'designer_liberar_arte' : 'designer_retornar_arte',
+                'designer',
+                { order_id: item.order_id, item_id: item.item_id },
+                true
+            );
             toast({
                 title: newStatus === 'liberado' ? 'Arte liberada!' : 'Arte aguardando',
                 description: newStatus === 'liberado' ? 'A arte foi movida para a coluna de liberados.' : 'A arte voltou para a fila de espera.',
             });
         } catch (error: unknown) {
+            trackAction(
+                newStatus === 'liberado' ? 'designer_liberar_arte' : 'designer_retornar_arte',
+                'designer',
+                { order_id: item.order_id, item_id: item.item_id },
+                false
+            );
             console.error('Erro ao atualizar status da arte:', error);
             // Rollback em caso de falha
             setItems(prev => prev.map(i =>

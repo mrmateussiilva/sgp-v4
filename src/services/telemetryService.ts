@@ -4,7 +4,14 @@ import { useAuthStore } from '@/store/authStore';
 export type TelemetryPlatform = 'tauri' | 'pwa' | 'web';
 
 export interface TelemetryEventPayload {
-  event_type: 'page_view' | 'page_leave' | 'action' | 'error' | 'slow_request' | 'session_start';
+  event_type:
+    | 'page_view'
+    | 'page_leave'
+    | 'action'
+    | 'error'
+    | 'slow_request'
+    | 'session_start'
+    | 'heartbeat';
   event_name: string;
   category?: string;
   session_id?: string;
@@ -19,15 +26,18 @@ export interface TelemetryEventPayload {
 }
 
 const FLUSH_INTERVAL_MS = 10_000;
+const HEARTBEAT_INTERVAL_MS = 120_000;
 const MAX_BATCH_SIZE = 15;
 const MAX_QUEUE_SIZE = 100;
 const SESSION_STORAGE_KEY = 'sgp_telemetry_session_id';
 
 let queue: TelemetryEventPayload[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let isFlushing = false;
 let initialized = false;
 let cachedSessionId: string | null = null;
+let resolvedTauriVersion: string | null = null;
 
 export function detectPlatform(): TelemetryPlatform {
   if (typeof window === 'undefined') return 'web';
@@ -72,6 +82,7 @@ export function getTelemetrySessionId(): string {
 }
 
 function getAppVersion(): string | undefined {
+  if (resolvedTauriVersion) return resolvedTauriVersion;
   try {
     const g = globalThis as Record<string, unknown>;
     if (typeof g.__APP_VERSION__ === 'string' && g.__APP_VERSION__) {
@@ -248,11 +259,40 @@ export function initTelemetryLifecycle(): () => void {
   }
   initialized = true;
 
+  if (detectPlatform() === 'tauri') {
+    void import('@tauri-apps/api/core')
+      .then(({ invoke }) => invoke<string>('get_app_version'))
+      .then((ver) => {
+        if (typeof ver === 'string' && ver.trim()) {
+          resolvedTauriVersion = ver.trim();
+        }
+      })
+      .catch(() => {});
+  }
+
   enqueueTelemetryEvent({
     event_type: 'session_start',
     event_name: 'app_init',
     category: 'session',
   });
+
+  heartbeatTimer = setInterval(() => {
+    try {
+      if (
+        document.visibilityState === 'visible' &&
+        useAuthStore.getState().isAuthenticated
+      ) {
+        enqueueTelemetryEvent({
+          event_type: 'heartbeat',
+          event_name: 'online_ping',
+          category: 'session',
+        });
+        void flushTelemetry(false);
+      }
+    } catch {
+      // ignore
+    }
+  }, HEARTBEAT_INTERVAL_MS);
 
   const handleVisibilityChange = () => {
     if (document.visibilityState === 'hidden') {
@@ -289,6 +329,10 @@ export function initTelemetryLifecycle(): () => void {
     window.removeEventListener('pagehide', handlePageHide);
     window.removeEventListener('error', handleWindowError);
     window.removeEventListener('unhandledrejection', handleUnhandledRejection);
+    if (heartbeatTimer !== null) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
     initialized = false;
   };
 }
@@ -299,7 +343,12 @@ export function _resetTelemetryForTest(): void {
     clearTimeout(flushTimer);
     flushTimer = null;
   }
+  if (heartbeatTimer !== null) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
   isFlushing = false;
   initialized = false;
   cachedSessionId = null;
+  resolvedTauriVersion = null;
 }

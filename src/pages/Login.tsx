@@ -12,6 +12,7 @@ import { getErrorMessage } from '@/utils/errorHandler';
 import { logger } from '@/utils/logger';
 import { cn } from '@/lib/utils';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { trackAction } from '@/services/telemetryService';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -56,15 +57,18 @@ export default function Login() {
           canUseActions,
           setor: response.setor || 'geral',
         });
+        trackAction('auth_login', 'session', { setor: response.setor || 'geral' }, true);
         toast({
           title: "Login realizado!",
           description: "Bem-vindo ao ecossistema SGP.",
         });
         navigate('/dashboard');
       } else {
+        trackAction('auth_login', 'session', { reason: 'invalid_credentials' }, false);
         setErrorStatus(response.message || 'Usuário ou senha incorretos.');
       }
     } catch (err) {
+      trackAction('auth_login', 'session', { reason: 'exception' }, false);
       const errorMessage = getErrorMessage(err);
       setErrorStatus(errorMessage);
       logger.error('Login error:', err);
